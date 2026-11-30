@@ -134,6 +134,33 @@ toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
 1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
 Fire HD 10 Plus): install, start and the same screens, no crash.
 
+### 1.4.0 on the Android 11 emulator
+
+1.4.0 (x86_64 build of the release code, versionName 1.4.0, versionCode 8)
+on a fresh emulator: S2 (lab server), S10 (stand-in Home Assistant: set-up,
+tiles, confirmed / not confirmed switching, Apple TV app, Good night with
+Undo and the night clock, Good morning, messages, landscape sidebar), S12
+(backups), S13 (glass, settings tabs, sliding) and the new
+`emu_s14_v140.ps1` (chain_140 11:14-11:48 and chain_140b from 12:00, 30
+November; screenshots `v140_*.png` in the toolchain logs).
+
+| Check | Result |
+|---|---|
+| Start page | the clock (ticking) and the calendar (MON 30) in "Today", the servers summary ("lab · CPU 0 % · RAM 4 % · disk 0 %", containers, "Meters"); no Summary card, no "All clear" card; "Needs attention" shown for the lab's one failed service |
+| Clear glass with content behind the tab bar | the page behind the labels is softened, between them it stays clear; the bar still changes with the page (S13: bar 8, page 10.7) |
+| "Meters" | chain_140: a tap on the middle of the summary card hit the server line and opened the server (as it should for that line); "Meters" is now its own button and every server line its own screen-reader button. chain_140b: the button sat under the floating status line, so the tap landed there. chain_140c: see below. (The widget test taps "Meters" and finds the Servers page with the meters and the list toggle.) |
+| Bulb sheet | Whites (6, within the stand-in bulb's 2000-6500 K), Colours (12), My colours; Purple confirmed by the bulb; the picker made #FF8000 and it was saved (both passes) |
+| Apple TV power | chain_140b: the Apple TV was playing Neptune (S10); the power button showed "Putting the Apple TV to sleep…", then "✓ Asleep (the Apple TV confirmed)" and the button turned to "Turn on" ([`v140_08_atv_after.png`]) |
+| Scene time | chain_140b: Movie time → "When it runs" ("Only when you tap it") → Time: the dialog with Time / Sunrise / Sunset and "Run it by itself" → Save: "At 19:00, every day · Reminds you, with a Run button"; Messages → Rules lists it |
+| Crash check | chain_140b: no HomeOps crash, no Flutter error in the log |
+
+Note on chain_140: at 11:42 Android's own services on the emulator
+restarted (the uiautomator tool failed in `registerUiTestAutomationService`,
+new low process ids; HomeOps was closed with them, with no HomeOps error in
+the log) while drive C: was down to 3.4 GB because Windows had grown its
+page file to 19.5 GB. chain_140b ran with less load (no test run or Gradle
+while the emulator was up).
+
 ### 1.3.1 on the Android 11 emulator
 
 The emulator draws with Impeller's **OpenGL ES** backend, the kind of

@@ -329,43 +329,39 @@ Checksums are in `SHA256SUMS.txt`, installation steps in `INSTALL.md`.
 Tested on 30 November 2026 on the development PC. Details in
 `docs/TESTING.md` of the project.
 
-- **Automated tests:** 297 tests, 295 passed, 0 failed, 2 skipped. The two
+- **Automated tests:** 316 tests, 311 passed, 0 failed, 5 skipped. The five
   skipped ones are glass pixel tests that need the Impeller renderer; run
-  with `--enable-impeller` both passed, including a new one with the bar at
-  the bottom of the screen. The tests include 44 against a local Ubuntu
-  24.04 test server, Home Assistant against a stand-in, and new tests for
-  the Settings tabs, sliding along the tab bar and the solid bar.
-- **The glass fix, on the Android 11 emulator.** The emulator draws with
-  OpenGL ES, like the devices where 1.3.0 went wrong. With the glass at
-  **Clear**, a screenshot was taken, the page scrolled by about 400 pixels,
-  and a second screenshot taken; then the average colour change (0 to 255)
-  inside the bar was compared with the page just above it:
-  - 1.3.0: bar **0**, page 17. The bar did not change at all: it showed an
-    upside-down copy of the page title and the bell.
-  - 1.3.1: bar **8.7**, page 10.7. The bar changes with what moves behind it.
-  - 1.3.1 with **Reduce transparency**: bar **0**, page 10.4. The bar is solid.
-- **Settings tabs:** all five tabs fit across the phone screen; each tab
-  shows only its own settings.
-- **Tab bar:** sliding from Overview to Servers opened Servers; touching and
-  holding Overview, then sliding to Home (drifting upwards) opened Home; a
-  tap still works.
-- **Update:** 1.3.1 installed over 1.3.0 on the emulator and kept
-  everything. The 1.3.0 checks ran again and passed: Home Assistant
-  stand-in, switching with confirmation, Apple TV, scenes with Undo,
-  messages, backups. No crash.
+  with `--enable-impeller` all five passed, including three new ones for
+  the tab bar: behind a label the page is blurred, between the tabs and
+  outside the bar it stays sharp, and the darkening is about 10 %. The tests
+  include 44 against a local Ubuntu 24.04 test server, and new tests for
+  the Apple TV power button (against a stand-in Home Assistant: confirmed
+  only by the reported state, the remote command as a second try, an honest
+  "did not report"), the bulb's whites, colours and your own colours, scene
+  times at sunset, and the new start page and Servers page. After the last
+  small fixes the unit and widget tests ran again: all passed.
+- **Android 11 emulator** (it draws with OpenGL ES, like the phone on which
+  you saw the glass fault in 1.3.0): the start page shows the clock, the
+  calendar and the servers summary, and no Summary or "All clear" card;
+  "Meters" opens the Servers page with the meters, the list button
+  switches to the list; the bulb sheet shows the whites, the colours and
+  My colours, Purple was confirmed by the bulb, and a colour made with the
+  picker was saved; the scene editor's "When it runs" saved a time; the
+  1.3 checks ran again (Home Assistant stand-in, switching with
+  confirmation, Apple TV apps, scenes with Undo, messages, backups, the
+  glass measurement, settings tabs, sliding along the tab bar). No HomeOps
+  crash.
 - **Windows:** built and packaged. It was **not started on this PC**: your
   own HomeOps is installed and open here, and a test copy would use your
   data and connect to your servers. The installer test was skipped for the
-  same reason (it would replace your installation). The Windows code is
-  covered by the automated tests.
+  same reason. The Windows code is covered by the automated tests.
 - **APK:** signed with the HomeOps key (scheme v2, verified), versionCode
-  7, ARM only (no x86_64 code), 50,991,569 bytes.
-- **Not tested:** a real phone or tablet. Devices that draw with Vulkan
-  instead of OpenGL ES were never affected; the fix changes only OpenGL ES
-  devices like the one you saw the fault on. Also not tested: Android 9
-  (the Android 9 emulator image no longer starts on this PC, so the Fire HD
-  10 Plus is the first test), your servers, Home Assistant and devices,
-  Google, and iOS.
+  8, ARM only (no x86_64 code).
+- **iPhone:** built by GitHub Actions on a Mac (Xcode 26.6, Flutter 3.50.1);
+  the IPA's SHA-256 was checked against the one computed on the Mac. **Not
+  tested on an iPhone** (none available here).
+- **Not tested:** a real phone, tablet or iPhone; Android 9 (the Fire HD 10
+  Plus); your servers, Home Assistant, devices and Google.
 
 ## Android devices
 
