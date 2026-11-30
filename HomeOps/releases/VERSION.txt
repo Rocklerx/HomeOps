@@ -1,4 +1,4 @@
-HomeOps 1.4.0 (build 8)
-Released 2026-11-30
+HomeOps 1.5.0 (build 9)
+Released 2026-12-01
 Flutter 3.50.1 / Dart 3.14.0
 Source: https://github.com/Rocklerx/HomeOps

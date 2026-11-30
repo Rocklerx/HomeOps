@@ -31,8 +31,15 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-26
-    timeout-minutes: 60
+    # macOS 26 with Xcode 26.6, as for 1.4.0, but on an Intel Mac: on 30
+    # November and 1 December 2026 the arm64 Macs ("macos-26") could not be
+    # had ("The job was not acquired by Runner of type hosted even after
+    # multiple attempts", capacity constraints). The kind of Mac does not
+    # change the app: it is built for the iPhone (arm64) either way.
+    # macos-26-intel is a standard GitHub-hosted runner (free for public
+    # repositories); never use the paid "-large" / "-xlarge" ones here.
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: HomeOps

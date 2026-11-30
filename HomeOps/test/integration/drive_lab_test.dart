@@ -6,6 +6,8 @@
 @Tags(['lab'])
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +38,29 @@ final Object labSkip = !_probeLab() ? 'HomeOpsTestLab is not reachable at $labHo
 Future<String> labRoot(String command) async {
   final r = await Process.run('wsl', ['-d', 'HomeOpsTestLab', '-u', 'root', '--exec', 'sh', '-c', command]);
   return '${r.stdout}${r.stderr}'.trim();
+}
+
+/// Starts [command] as root in the lab and keeps it running: wsl.exe stays
+/// open, because WSL ends a session's background processes (even with
+/// setsid) when its wsl.exe exits. Returns once the command printed
+/// [ready]; kill the process to end it (that ends the lab side too).
+Future<Process> labHold(String command, String ready) async {
+  final p = await Process.start('wsl', ['-d', 'HomeOpsTestLab', '-u', 'root', '--exec', 'sh', '-c', command]);
+  final seen = Completer<void>();
+  final out = StringBuffer();
+  p.stdout.transform(utf8.decoder).listen((t) {
+    out.write(t);
+    if (out.toString().contains(ready) && !seen.isCompleted) seen.complete();
+  });
+  p.stderr.drain<void>().ignore();
+  await seen.future.timeout(const Duration(seconds: 20), onTimeout: () => throw StateError('the lab did not print "$ready": $out'));
+  return p;
+}
+
+/// Ends a [labHold] process and anything it left behind.
+Future<void> labRelease(Process p) async {
+  p.kill();
+  await labRoot("pkill -f '[s]leep 27' 2>/dev/null || true");
 }
 
 const mount = '/mnt/homeops-test';
@@ -95,16 +120,18 @@ void main() {
       expect(await labRoot('mountpoint -q $mount && echo yes'), 'yes');
       expect((await s.drives.mount(lab, mount)).message, startsWith('Already mounted'), reason: 'idempotent');
 
-      // A program uses it: no unmount (and nothing forced).
-      await labRoot("setsid sh -c 'cd $mount && exec sleep 27' >/dev/null 2>&1 </dev/null &");
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      // A program uses it (its working folder is on the drive): no unmount
+      // (and nothing forced).
+      final user = await labHold("cd $mount && echo inside && exec sleep 27", 'inside');
       final tools = await labRoot('command -v fuser || command -v lsof || true');
-      final busy = await s.drives.unmount(lab, mount);
-      expect(busy.success, isFalse);
-      expect(busy.message, tools.isEmpty ? contains('neither fuser nor lsof') : contains('programs still use the drive'));
-      expect(await labRoot('mountpoint -q $mount && echo yes'), 'yes');
-
-      await labRoot("pkill -f '[s]leep 27' || true");
+      try {
+        final busy = await s.drives.unmount(lab, mount);
+        expect(busy.success, isFalse);
+        expect(busy.message, tools.isEmpty ? contains('neither fuser nor lsof') : contains('programs still use the drive'));
+        expect(await labRoot('mountpoint -q $mount && echo yes'), 'yes');
+      } finally {
+        await labRelease(user);
+      }
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (tools.isNotEmpty) {
         final u = await s.drives.unmount(lab, mount);
@@ -132,12 +159,21 @@ void main() {
 
     test('one run at a time: a held lock answers "another mount is running"', () async {
       await labRoot('umount $mount 2>/dev/null || true');
-      await labRoot("setsid flock /run/lock/homeops-mount.lock sleep 27 >/dev/null 2>&1 </dev/null &");
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      final r = await s.drives.mount(lab, mount);
-      await labRoot("pkill -f '[s]leep 27' || true");
-      expect(r.success, isFalse);
+      // Another run holds the lock (as HomeOps on a second device would).
+      final other = await labHold("flock /run/lock/homeops-mount.lock sh -c 'echo locked; exec sleep 27'", 'locked');
+      final DriveResult r;
+      try {
+        r = await s.drives.mount(lab, mount);
+      } finally {
+        await labRelease(other);
+      }
+      expect(r.success, isFalse, reason: r.message);
       expect(r.message, contains('Another mount or unmount is running'));
+      expect(await labRoot('mountpoint -q $mount && echo yes || echo no'), 'no', reason: 'nothing was mounted while the lock was held');
+      // Free again: the next run mounts.
+      final again = await s.drives.mount(lab, mount);
+      expect(again.success, isTrue, reason: '${again.message}\n${again.output}');
+      await labRoot('umount $mount 2>/dev/null || true');
     });
 
     test('"why": the mount unit and the kernel\'s disk messages', () async {

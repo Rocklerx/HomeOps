@@ -24,13 +24,15 @@ through your own Google Drive, end-to-end encrypted with your passphrase.
 | Wake-on-LAN | Wake a switched-off server from the app; servers in the same house relay the wake-up packet for each other over SSH, so it also works from outside. |
 | Web apps | Containers with a web interface (Jellyfin, Seerr, the *arr apps, Homepage, ...) open in the device's browser with one tap; the start page lists them. |
 | Look | Near-black "neon" style with glowing LED meters and oscilloscope graphs (wide metric font on the metric panels only); Liquid Glass tab bar and sidebar; SF Pro on Apple devices, Inter (a free SF-style font) on Windows and Android; colour modes including an all-red night mode. |
-| Start page | Today (with a small clock and calendar), the medicine log, what needs attention, a short servers summary that opens the Servers page with all the meters, quick actions (wake, terminal, files), your web apps, recent activity. |
-| Sync | Optional Google Drive sync of servers, passwords, SSH keys, host keys, web addresses, the medicine log and the 1.3 settings (places, rules, messages, devices, scenes), encrypted on the device (Argon2id + XSalsa20-Poly1305); Google only stores ciphertext in a hidden app folder. |
-| Messages (1.3) | A personal companion: scheduled and contextual messages (medicines, breaks, tasks, calendar events, rain, servers offline, backups, drives), Done / Snooze / Skip, important reminders that stay, quiet hours, history; notifications on the phone. |
-| Weather (1.3) | Now, the next 2 hours in 15-minute steps, 24 hours, 7 days and rain alerts for your own places, from Open-Meteo. |
-| Home (1.3) | Sockets, bulb, Echo and Apple TV through your own Home Assistant: real states only (a switch shows success only after the device confirmed it), groups, scenes with Undo, essential devices, a night clock. Since 1.4: Apple TV on/off, whites, colours and your own colours for bulbs, scene times (a time or sunrise / sunset; remind or run by itself). |
+| Start page | Today (with a small clock with a smoothly sweeping second hand, the calendar, the medicine log as one row of chips and, on the iPhone, last night's sleep), what needs attention, a short servers summary with small LED meters for CPU, RAM, disk and temperature that opens the Servers page with all the meters, quick actions (wake, terminal, files), your web apps. |
+| Drives (1.5) | A **Mount** button for a drive that is in the server's own `/etc/fstab` but not mounted: checks the drive is plugged in, mounts it with your sudo, checks that the drive from fstab is what got mounted, offers to restart the containers that ran without it; **Why?** shows the system's own messages about the drive; **Safely unmount** only when nothing uses it. Never repairs, formats or forces anything. |
+| Sync | Optional Google Drive sync of servers, passwords, SSH keys, host keys, web addresses, the medicine log and the 1.3 settings (places, rules, messages, devices, scenes), encrypted on the device (Argon2id + XSalsa20-Poly1305); Google only stores ciphertext in a hidden app folder. Since 1.5 the iPhone app syncs too. |
+| Messages (1.3) | A personal companion: scheduled and contextual messages (medicines, breaks, tasks, calendar events, rain, servers offline, backups, drives), Done / Snooze / Skip, important reminders that stay, quiet hours, history; notifications on the phone. Since 1.5: opened from the bell, swipe a message away (with Undo), upcoming and history folded, history by kind and period. |
+| Weather (1.3) | Now, the next 2 hours in 15-minute steps, 24 hours, 7 days and rain alerts for your own places, from Open-Meteo. Opens from the weather line in "Today". |
+| Home (1.3) | Sockets, bulb, Echo and Apple TV through your own Home Assistant: real states only (a switch shows success only after the device confirmed it), groups, scenes with Undo, essential devices, a night clock. Since 1.4: Apple TV on/off, whites, colours and your own colours for bulbs, scene times (a time or sunrise / sunset; remind or run by itself). Since 1.5: the Apple TV's now playing, volume, a full remote and a one-tap shortcut to its Bluetooth settings (the way is recorded once). |
 | Backups (1.3) | Read-only checks of the backup services, timers and status files you pick: OK, running, failed, overdue. |
-| Calendar (1.3) | Google Calendar and Tasks, read only, for the Today card and reminders. |
+| Calendar (1.3) | Google Calendar and Tasks for the Today card and reminders. Since 1.5: a Calendar page with a dot on every day that has events, the day's events with their details, and adding, changing and deleting events in your Google Calendar. |
+| Apple Health (1.5, experimental) | On the iPhone, HomeOps can read your sleep and the medication doses you log in the Health app (read only) and share them with your other devices through the sync. |
 
 ## Downloads
 
@@ -51,6 +53,7 @@ is published by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
 - [docs/BUILDING.md](docs/BUILDING.md): build HomeOps for Windows, Android and iOS
 - [docs/TESTING.md](docs/TESTING.md): automated tests and the local test lab, with the latest results
 - [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md): prepare a server (SSH key, sudo, Docker group)
+- [docs/SETUP_1.5.md](docs/SETUP_1.5.md): one-time steps for 1.5 (Google Calendar changes, the iPhone, Apple Health, the Apple TV's Bluetooth way, the Mount button)
 - [docs/SETUP_1.3.md](docs/SETUP_1.3.md): one-time setup for Google Calendar/Tasks, Home Assistant, Smart Life, Echo, Apple TV and backups
 - [docs/CONNECT_HOME_DEVICES.md](docs/CONNECT_HOME_DEVICES.md): click-by-click guide for the smart home
 - [CHECKLIST.md](CHECKLIST.md): requirement-by-requirement completion status
