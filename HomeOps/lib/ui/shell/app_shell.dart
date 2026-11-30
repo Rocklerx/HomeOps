@@ -12,6 +12,7 @@ import '../../services/companion/notifier.dart' show NoteActions;
 import '../../state/providers.dart';
 import '../neon/glass.dart';
 import '../screens/activity_screen.dart';
+import '../screens/calendar_screen.dart';
 import '../screens/docker_screen.dart';
 import '../screens/files_screen.dart';
 import '../screens/home_screen.dart';
@@ -39,15 +40,25 @@ enum AppSection {
   files('Files', Icons.folder_outlined, Icons.folder),
   monitoring('Monitoring', Icons.monitor_heart_outlined, Icons.monitor_heart),
   activity('Activity', Icons.history_outlined, Icons.history),
-  settings('Settings', Icons.settings_outlined, Icons.settings);
+  settings('Settings', Icons.settings_outlined, Icons.settings),
+  calendar('Calendar', Icons.calendar_month_outlined, Icons.calendar_month);
 
   const AppSection(this.label, this.icon, this.selectedIcon);
   final String label;
   final IconData icon;
   final IconData selectedIcon;
 
-  /// Phone tab bar (then "More"): Overview · Home · Servers · Services.
-  static const mobilePrimary = [overview, home, servers, services];
+  /// The sidebar and the "More" page, in the owner's order (1.5.0): Services
+  /// comes after Activity. Weather (from "Today"), Messages (from the bell)
+  /// and Calendar (from the calendar in "Today") are not listed.
+  static const navOrder = [overview, home, servers, files, terminal, monitoring, docker, activity, services, settings];
+
+  /// Phone tab bar (then "More"): Overview · Home · Servers · Files.
+  static const mobilePrimary = [overview, home, servers, files];
+
+  /// Not listed; opened from the place that links to them, with a back
+  /// arrow to it (1.5.0).
+  static const hidden = {weather, messages, calendar};
 }
 
 /// Navigation API for screens (switch sections, open a server, full screen).
@@ -58,6 +69,13 @@ class ShellController {
   AppSection get section => _state._section;
 
   void select(AppSection s) => _state._select(s);
+
+  /// Where the hidden page on screen (Weather, Messages, Calendar) was
+  /// opened from; null on the listed pages.
+  AppSection? get openedFrom => AppSection.hidden.contains(_state._section) ? _state._from : null;
+
+  /// Back from a hidden page to where it was opened from.
+  void back() => _state._select(_state._from);
 
   /// Opens the server detail page, optionally on a given tab.
   void openServer(String serverId, {ServerTab tab = ServerTab.overview}) => _state._openServer(serverId, tab);
@@ -95,6 +113,9 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
   AppSection _section = AppSection.overview;
+
+  /// The listed section a hidden one was opened from.
+  AppSection _from = AppSection.overview;
   bool _moreOpen = false;
   final Set<AppSection> _built = {AppSection.overview};
   final Map<AppSection, GlobalKey<NavigatorState>> _navKeys = {
@@ -158,6 +179,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         // Re-selecting a section returns to its root.
         _navKeys[s]?.currentState?.popUntil((r) => r.isFirst);
       }
+      if (AppSection.hidden.contains(s) && !AppSection.hidden.contains(_section)) _from = _section;
       _section = s;
       _moreOpen = false;
       _built.add(s);
@@ -193,6 +215,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         AppSection.monitoring => const MonitoringScreen(),
         AppSection.activity => const ActivityScreen(),
         AppSection.settings => const SettingsScreen(),
+        AppSection.calendar => const CalendarScreen(),
       };
 
   Widget _sectionNavigator(AppSection s) {
@@ -215,6 +238,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       setState(() => _moreOpen = false);
       return;
     }
+    if (AppSection.hidden.contains(_section)) {
+      _select(_from);
+      return;
+    }
     if (_section != AppSection.overview) {
       _select(AppSection.overview);
       return;
@@ -229,7 +256,9 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final content = IndexedStack(
       index: AppSection.values.indexOf(_section),
       children: [
-        for (final s in AppSection.values) _built.contains(s) ? _sectionNavigator(s) : const SizedBox.shrink(),
+        // Hidden sections keep their state but do not animate (the start
+        // page's clock, charts): saves battery.
+        for (final s in AppSection.values) _built.contains(s) ? TickerMode(enabled: s == _section, child: _sectionNavigator(s)) : const SizedBox.shrink(),
       ],
     );
 
@@ -245,10 +274,12 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
           valueListenable: _fullscreen,
           builder: (context, full, _) {
             if (full) return Scaffold(body: SafeArea(child: content));
+            // A hidden page keeps the tab / item it was opened from lit.
+            final shown = AppSection.hidden.contains(_section) ? _from : _section;
             if (mobile) {
-              final inMore = !AppSection.mobilePrimary.contains(_section);
+              final inMore = !AppSection.mobilePrimary.contains(shown);
               final more = AppSection.mobilePrimary.length;
-              final selected = _moreOpen ? more : (inMore ? more : AppSection.mobilePrimary.indexOf(_section));
+              final selected = _moreOpen ? more : (inMore ? more : AppSection.mobilePrimary.indexOf(shown));
               // Floating glass tab bar; the pages scroll on underneath it
               // (extendBody), their bottom padding includes its height.
               return Scaffold(
@@ -289,7 +320,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                       _Sidebar(
                         expanded: expanded,
                         canExpand: width >= 1100,
-                        selected: _section,
+                        selected: shown,
                         onSelect: _select,
                         onToggle: () => setState(() => _railExpanded = !_railExpanded),
                       ),
@@ -416,7 +447,7 @@ class _Sidebar extends ConsumerWidget {
                     child: ListView(
                       padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 8),
                       children: [
-                        for (final s in AppSection.values)
+                        for (final s in AppSection.navOrder)
                           _NavItem(
                             section: s,
                             selected: s == selected,
@@ -526,7 +557,7 @@ class _MorePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final items = AppSection.values.where((s) => !AppSection.mobilePrimary.contains(s)).toList();
+    final items = AppSection.navOrder.where((s) => !AppSection.mobilePrimary.contains(s)).toList();
     // A sheet of glass over the current page, with glass tiles on it.
     return ClipRect(
       child: BackdropFilter(
@@ -567,4 +598,14 @@ class _MorePage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The back arrow of a hidden page (Weather, Messages, Calendar) shown by
+/// the shell: back to where it was opened from. Null elsewhere (a pushed
+/// page has its own back arrow).
+Widget? hiddenPageBack(BuildContext context) {
+  final shell = ShellController.maybeOf(context);
+  final from = shell?.openedFrom;
+  if (shell == null || from == null || Navigator.of(context).canPop()) return null;
+  return IconButton(tooltip: 'Back to ${from.label}', icon: const Icon(Icons.arrow_back), onPressed: shell.back);
 }

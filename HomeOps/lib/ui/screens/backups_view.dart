@@ -11,6 +11,7 @@ import '../neon/neon.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'morning_view.dart';
+import '../../core/formatters.dart';
 
 /// Backups of one server: the jobs the user watches with their last check,
 /// and "Find backups" (read only: services, timers and status files).
@@ -97,7 +98,7 @@ class _BackupsViewState extends ConsumerState<BackupsView> {
     final services = ref.watch(servicesProvider);
     ref.watch(backupsTickProvider);
     final jobs = services.backupRepo.jobs(serverId: widget.server.id);
-    final fmt = DateFormat('EEE d MMM HH:mm');
+    final fmt = DateFormat(Fmt.use24h ? 'EEE d MMM HH:mm' : 'EEE d MMM h:mm a');
     return ListView(
       padding: pagePadding(context),
       children: [

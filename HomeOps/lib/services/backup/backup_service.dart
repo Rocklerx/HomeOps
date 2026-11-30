@@ -10,6 +10,7 @@ import '../../models/server.dart';
 import '../../ssh/connection_manager.dart';
 import '../companion/companion_engine.dart';
 import 'backup_checks.dart';
+import '../../core/formatters.dart';
 
 /// Watches the backups the user picked: finds candidates on a server and
 /// checks them every 30 minutes while the server is connected, read only
@@ -32,7 +33,7 @@ class BackupService {
 
   Timer? _timer;
   final Map<String, Future<List<BackupCheck>>> _inFlight = {};
-  static final _fmt = DateFormat('EEE d MMM HH:mm');
+  static DateFormat get _fmt => DateFormat(Fmt.use24h ? 'EEE d MMM HH:mm' : 'EEE d MMM h:mm a');
 
   void start() {
     _timer ??= Timer.periodic(const Duration(minutes: 30), (_) => unawaited(checkAll()));

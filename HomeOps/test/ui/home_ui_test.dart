@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:homeops/core/formatters.dart';
 import 'package:homeops/services/app_services.dart';
 import 'package:homeops/services/companion/companion_models.dart';
 import 'package:homeops/services/home/home_models.dart';
@@ -156,16 +157,97 @@ void main() {
     tester.view.reset();
   });
 
+  // 1.5.0: now playing on the Apple TV, its remote, and recording the way to
+  // the Bluetooth settings.
+  testWidgets('Apple TV: now playing, the remote, and recording the Bluetooth way', (tester) async {
+    late FakeHomeAssistant ha;
+    final s = AppServices.forTesting();
+    await tester.runAsync(() async {
+      ha = FakeHomeAssistant()..addHome();
+      ha.put('media_player.apple_tv', 'playing', {
+        'app_name': 'Neptune',
+        'media_title': 'The Second Episode',
+        'media_series_title': 'A Show',
+        'media_season': 2,
+        'media_episode': 5,
+        'media_duration': 2700,
+        'media_position': 600,
+        'media_position_updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      await ha.start();
+      s.homeRepo.saveDevice(const HomeDevice(entityId: 'media_player.apple_tv', kind: DeviceKind.appletv, sortOrder: 0));
+      await s.home.configure(home: '', tailscale: ha.base.toString(), token: 'test-token');
+      for (var n = 0; n < 200 && !s.home.status.value.connected; n++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(s)],
+      child: MaterialApp(theme: buildTheme(Brightness.dark), home: const HomeScreen()),
+    ));
+    await settle(tester);
+    // Real time for Home Assistant's answers, and the test clock for the
+    // app's own pauses (the Apple TV needs a moment after Settings opens).
+    Future<void> until(bool Function() ok) async {
+      for (var i = 0; i < 200 && !ok(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    expect(find.text('The Second Episode'), findsOneWidget);
+    expect(find.text('A Show · S2E5 · Neptune'), findsOneWidget);
+    expect(find.text('45:00'), findsOneWidget);
+    expect(find.byTooltip('Volume up'), findsOneWidget);
+    expect(find.byTooltip('Bluetooth settings on the Apple TV'), findsNothing, reason: 'no way recorded yet');
+
+    await tester.tap(find.text('Remote'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Up'));
+    await until(() => ha.remoteKeys.contains('up'));
+    expect(ha.remoteKeys, contains('up'));
+
+    // Record the way: HomeOps opens Settings at its top first.
+    await tester.ensureVisible(find.text('Record the way'));
+    await tester.tap(find.text('Record the way'));
+    await until(() => find.textContaining('Recording.').evaluate().isNotEmpty);
+    expect(find.textContaining('Recording.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Down'));
+    await tester.pump();
+    await tester.tap(find.text('OK'));
+    await tester.pump();
+    expect(find.text('Steps: ↓ OK'), findsOneWidget);
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(s.home.tvBluetoothPath('media_player.apple_tv'), ['down', 'select']);
+    expect(find.text('Open Bluetooth settings'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      s.dispose();
+      await ha.stop();
+    });
+    tester.view.reset();
+  });
+
   // 1.4.0: scene times, shown as plain sentences in the scene editor.
   test('scene times read as plain sentences', () {
     final t = DateTime(2026, 11, 30);
     ReminderRule r(Map<String, Object?> p, {List<String> times = const [], List<int> days = const [1, 2, 3, 4, 5, 6, 7]}) =>
         ReminderRule(id: 'x', kind: RuleKind.scheduled, title: 'S', times: times, days: days, params: p, createdAt: t, updatedAt: t);
     const scene = Scene(id: 's', name: 'Movie time');
-    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['22:30'])), 'At 22:30, every day');
+    // 1.5.0: on the 12-hour clock (the default), or 24-hour when set.
+    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['22:30'])), 'At 10:30 PM, every day');
     expect(sceneTriggerWhen(r(const {'scene': 's', 'sun': 'sunset', 'offset': -15}, days: [1, 2, 3, 4, 5])), '15 min before sunset, weekdays');
     expect(sceneTriggerWhen(r(const {'scene': 's', 'sun': 'sunrise'}, days: [6, 7])), 'At sunrise, weekends');
-    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['07:00'], days: [1, 3, 5])), 'At 07:00, Mon Wed Fri');
+    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['07:00'], days: [1, 3, 5])), 'At 7:00 AM, Mon Wed Fri');
+    Fmt.use24h = true;
+    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['22:30'])), 'At 22:30, every day');
+    Fmt.use24h = false;
     expect(sceneTriggerDoes(r(const {'scene': 's', 'auto': true}), scene), startsWith('Runs by itself'));
     // A scene that asks first is never run by itself.
     expect(sceneTriggerDoes(r(const {'scene': 's', 'auto': true}), const Scene(id: 's', name: 'Away', confirm: true)), startsWith('Reminds you'));
@@ -176,11 +258,25 @@ void main() {
   testWidgets('the narrow sidebar names every section and marks the selected one', (tester) async {
     final semantics = tester.ensureSemantics();
     final s = await pumpApp(tester, const Size(900, 800));
-    for (final label in ['Overview', 'Home', 'Weather', 'Messages', 'Servers', 'Settings']) {
+    for (final label in ['Overview', 'Home', 'Servers', 'Files', 'Services', 'Settings']) {
       expect(find.bySemanticsLabel(label), findsWidgets, reason: label);
     }
     expect(tester.getSemantics(find.bySemanticsLabel('Overview').first), isSemantics(isButton: true, isSelected: true));
-    expect(tester.getSemantics(find.bySemanticsLabel('Weather').first), isSemantics(isButton: true, isSelected: false));
+    expect(tester.getSemantics(find.bySemanticsLabel('Files').first), isSemantics(isButton: true, isSelected: false));
+    // 1.5.0: Weather is opened from "Today" only; the bell is the way to
+    // Messages (its label stays "Messages").
+    expect(find.bySemanticsLabel('Weather'), findsNothing);
+    expect(find.bySemanticsLabel('Messages'), findsOneWidget);
+
+    // The bell opens Messages, with a way back to the page it came from;
+    // the Overview item stays marked meanwhile.
+    await tester.tap(find.byTooltip('Messages'));
+    await settle(tester);
+    expect(find.text('All clear: nothing needs you right now.'), findsOneWidget);
+    expect(tester.getSemantics(find.bySemanticsLabel('Overview').first), isSemantics(isButton: true, isSelected: true));
+    await tester.tap(find.byTooltip('Back to Overview'));
+    await settle(tester);
+    expect(find.text('All clear: nothing needs you right now.'), findsNothing);
     semantics.dispose();
     await unmount(tester, s);
   });

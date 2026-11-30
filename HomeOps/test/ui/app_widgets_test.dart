@@ -50,9 +50,15 @@ ServerConfig seedServer(AppServices s, String name, String host) {
 void main() {
   testWidgets('desktop layout shows the full sidebar and empty states', (tester) async {
     final s = await pumpApp(tester, desktop);
-    for (final label in ['Overview', 'Servers', 'Services', 'Docker', 'Terminal', 'Files', 'Monitoring', 'Activity', 'Settings']) {
+    // 1.5.0: the owner's order, Services after Activity.
+    final order = ['Overview', 'Home', 'Servers', 'Files', 'Terminal', 'Monitoring', 'Docker', 'Activity', 'Services', 'Settings'];
+    for (final label in order) {
       expect(find.text(label), findsWidgets, reason: label);
     }
+    for (var i = 1; i < order.length; i++) {
+      expect(tester.getCenter(find.text(order[i]).first).dy, greaterThan(tester.getCenter(find.text(order[i - 1]).first).dy), reason: '${order[i - 1]} before ${order[i]}');
+    }
+    expect(find.text('Weather'), findsNothing);
     expect(find.byType(GlassTabBar), findsNothing);
     expect(find.text('Add a server'), findsOneWidget);
 
@@ -70,16 +76,30 @@ void main() {
     final s = await pumpApp(tester, phone);
     final nav = find.byType(GlassTabBar);
     expect(nav, findsOneWidget);
-    for (final label in ['Overview', 'Servers', 'Services', 'More']) {
+    // 1.5.0, the owner's order: Overview, Home, Servers, Files (then More).
+    for (final label in ['Overview', 'Home', 'Servers', 'Files', 'More']) {
       expect(find.descendant(of: nav, matching: find.text(label)), findsOneWidget, reason: label);
     }
-    expect(find.descendant(of: nav, matching: find.text('Docker')), findsNothing);
+    double x(String label) => tester.getCenter(find.descendant(of: nav, matching: find.text(label))).dx;
+    expect(x('Overview') < x('Home') && x('Home') < x('Servers') && x('Servers') < x('Files') && x('Files') < x('More'), isTrue);
+    for (final label in ['Docker', 'Services', 'Weather', 'Messages']) {
+      expect(find.descendant(of: nav, matching: find.text(label)), findsNothing, reason: label);
+    }
 
     await tester.tap(find.descendant(of: nav, matching: find.text('More')));
     await settle(tester);
-    for (final label in ['Docker', 'Terminal', 'Files', 'Monitoring', 'Activity', 'Settings']) {
+    // Terminal, Monitoring, Docker, Activity, then Services and Settings;
+    // Weather and Messages are not listed (Today / the bell open them).
+    final order = ['Terminal', 'Monitoring', 'Docker', 'Activity', 'Services', 'Settings'];
+    for (final label in order) {
       expect(find.text(label), findsWidgets, reason: label);
     }
+    Offset at(String label) => tester.getCenter(find.text(label).last);
+    for (var i = 1; i < order.length; i++) {
+      final a = at(order[i - 1]), b = at(order[i]);
+      expect(b.dy > a.dy + 1 || (b.dy - a.dy).abs() <= 1 && b.dx > a.dx, isTrue, reason: '${order[i - 1]} before ${order[i]}');
+    }
+    expect(find.text('Weather'), findsNothing);
     await tester.tap(find.text('Settings').last);
     await settle(tester);
     expect(find.text('Stored on this device only'), findsOneWidget);

@@ -17,6 +17,37 @@ class FakeHomeAssistant {
 
   /// Entities that ignore service calls (switched off at the wall, ...).
   final Set<String> deaf = {};
+
+  /// Every key sent to an Apple TV remote, repeats spelled out.
+  final List<String> remoteKeys = [];
+
+  /// How deep tvOS Settings is (0 = its main list); it stays when Settings
+  /// is left with the TV button and opens there again, like tvOS.
+  int tvSettingsDepth = 0;
+
+  void _tvKey(String player, String k) {
+    final attrs = (states[player]!['attributes'] as Map?)?.cast<String, Object?>() ?? const {};
+    final inSettings = attrs['app_id'] == 'com.apple.TVSettings';
+    switch (k) {
+      case 'suspend' || 'turn_off':
+        put(player, 'off');
+      case 'wakeup' || 'turn_on':
+        put(player, 'idle');
+      case 'select' when inSettings:
+        tvSettingsDepth++;
+      case 'menu' when inSettings:
+        if (tvSettingsDepth > 0) {
+          tvSettingsDepth--;
+        } else {
+          put(player, 'idle', {'app_id': null, 'app_name': null});
+        }
+      case 'home':
+        put(player, 'idle', {'app_id': null, 'app_name': null});
+      case 'volume_up' || 'volume_down':
+        final v = attrs['volume_level'];
+        if (v is num) put(player, states[player]!['state']! as String, {'volume_level': (v + (k == 'volume_up' ? 0.05 : -0.05)).clamp(0.0, 1.0)});
+    }
+  }
   bool admin = false;
   HttpServer? _server;
   final List<(WebSocket, int)> _subscribers = [];
@@ -141,18 +172,31 @@ class FakeHomeAssistant {
       case 'turn_off':
         put(entity, domain == 'media_player' ? 'off' : 'off');
       case 'send_command':
-        // An Apple TV remote: wakeup / suspend act on its media player.
+        // An Apple TV remote: wakeup / suspend act on its media player;
+        // the keys move around tvOS Settings ([tvSettingsDepth]).
         if (domain == 'remote') {
           final player = 'media_player.${entity.substring(entity.indexOf('.') + 1)}';
           final cmd = data['command'];
-          final cmds = cmd is List ? cmd : [cmd];
+          final once = [for (final c in (cmd is List ? cmd : [cmd])) '$c'];
+          final n = data['num_repeats'] is int ? data['num_repeats']! as int : 1;
+          final cmds = [for (var i = 0; i < n; i++) ...once];
+          remoteKeys.addAll(cmds);
           if (states.containsKey(player)) {
-            if (cmds.contains('suspend') || cmds.contains('turn_off')) put(player, 'off');
-            if (cmds.contains('wakeup') || cmds.contains('turn_on')) put(player, 'idle');
+            for (final k in cmds) {
+              _tvKey(player, k);
+            }
           }
         }
       case 'select_source':
         put(entity, 'playing', {'app_name': data['source'], 'source': data['source']});
+      case 'play_media':
+        if (data['media_content_type'] == 'app') {
+          final app = '${data['media_content_id']}';
+          put(entity, 'idle', {'app_id': app, 'app_name': app == 'com.apple.TVSettings' ? 'Settings' : app});
+        }
+      case 'volume_up' || 'volume_down':
+        final v = (cur['attributes'] as Map?)?['volume_level'];
+        if (v is num) put(entity, cur['state']! as String, {'volume_level': (v + (service == 'volume_up' ? 0.05 : -0.05)).clamp(0.0, 1.0)});
       case 'media_pause':
         put(entity, 'paused');
       case 'media_play':

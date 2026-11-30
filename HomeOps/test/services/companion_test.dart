@@ -207,7 +207,8 @@ void main() {
     final d = w.step(at(12, 5), forecast: f);
     final rain = d.create.where((p) => p.rule.kind == RuleKind.rain).single;
     expect(rain.title, 'Rain is expected soon');
-    expect(rain.body, 'Place A: 80 % from about 12:30, about 1.5 mm');
+    // 1.5.0: messages use the 12-hour clock (the default).
+    expect(rain.body, 'Place A: 80 % from about 12:30 PM, about 1.5 mm');
     expect(w.step(at(12, 6), forecast: f).create.where((p) => p.rule.kind == RuleKind.rain), isEmpty, reason: 'same spell');
     // It starts raining: the warning is no longer needed.
     final raining = w.step(at(12, 31), forecast: _rainAt('12:30', rainingNow: true));
@@ -229,7 +230,7 @@ void main() {
     final d = w.step(at(13, 51), servers: [s('a', true), s('c1', false, since: at(13, 40))]);
     final msg = d.create.single;
     expect(msg.title, 'C1 is offline');
-    expect(msg.body, 'C1 · since 13:40');
+    expect(msg.body, 'C1 · since 1:40 PM');
     expect(msg.important, isTrue);
     // A second server goes down: one message for both replaces the first.
     final two = w.step(at(14, 10), servers: [s('a', false, since: at(13, 58)), s('b', true), s('c1', false, since: at(13, 40))]);

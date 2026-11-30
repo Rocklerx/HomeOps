@@ -59,7 +59,9 @@ class GoogleAuthException implements Exception {
 /// sync is `drive.appdata`: HomeOps' own hidden folder in the user's Drive
 /// (it cannot see any other file) plus the e-mail address to show who is
 /// signed in. Only when the user connects Calendar and Tasks does it also
-/// ask for `calendar.events.readonly` and `tasks.readonly` (read only).
+/// ask for `calendar.events` (events only: read, add, change; no calendar
+/// settings or sharing) and `tasks.readonly` (read only). Sign-ins from
+/// 1.3 / 1.4 have `calendar.events.readonly` and can only read.
 ///
 /// The loopback listener binds 127.0.0.1 only, on a port chosen by the
 /// system, accepts exactly one redirect with the expected random `state`,
@@ -92,6 +94,10 @@ class GoogleAuth {
   /// connects them).
   static const calendarScope = 'https://www.googleapis.com/auth/calendar.events.readonly';
   static const tasksScope = 'https://www.googleapis.com/auth/tasks.readonly';
+
+  /// Calendar events, read and change (1.5.0: add, edit and delete events
+  /// in HomeOps' calendar). Asked for instead of [calendarScope] from 1.5.0.
+  static const calendarWriteScope = 'https://www.googleapis.com/auth/calendar.events';
   static const _scopes = 'openid email $driveScope';
   static const refreshKey = 'google.refresh_token';
   static const emailKey = 'google.email';
@@ -141,7 +147,7 @@ class GoogleAuth {
       'client_id': config.clientId,
       'redirect_uri': redirect,
       'response_type': 'code',
-      'scope': calendar ? '$_scopes $calendarScope $tasksScope' : _scopes,
+      'scope': calendar ? '$_scopes $calendarWriteScope $tasksScope' : _scopes,
       'code_challenge': challenge,
       'code_challenge_method': 'S256',
       'state': state,

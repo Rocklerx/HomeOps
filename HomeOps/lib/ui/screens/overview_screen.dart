@@ -19,7 +19,6 @@ import '../widgets/common.dart';
 import '../widgets/fleet_summary.dart';
 import '../widgets/page.dart';
 import '../widgets/wol_dialogs.dart';
-import 'activity_screen.dart';
 import 'add_server_screen.dart';
 import 'discovery_screen.dart';
 import 'medication_screen.dart';
@@ -71,7 +70,7 @@ class OverviewScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                   Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: const TodayCard())),
                 ],
-                if (settings.medicationCard) ...[
+                if (settings.medicationCard && !settings.todayCard) ...[
                   const SizedBox(height: 16),
                   Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: const MedicationCard())),
                 ],
@@ -100,16 +99,16 @@ class OverviewScreen extends ConsumerWidget {
           final actions = _QuickActions(servers: servers, offline: offline);
           final wide = MediaQuery.sizeOf(context).width >= 1280;
 
-          // Today and the medicine log come first on every screen size, so
-          // the medicine log is visible without scrolling.
+          // Today (with the medicine log in it since 1.5.0) comes first on
+          // every screen size, so the medicine log is visible without
+          // scrolling. Without "Today" the log keeps a small card.
           final top = <Widget>[
             if (settings.todayCard) ...[const TodayCard(), const SizedBox(height: 12)],
-            if (settings.medicationCard) ...[const MedicationCard(), const SizedBox(height: 12)],
+            if (settings.medicationCard && !settings.todayCard) ...[const MedicationCard(), const SizedBox(height: 12)],
           ];
           final sideColumn = <Widget>[
             ...top,
             if (attention != null) ...[attention, const SizedBox(height: 12)],
-            const _RecentActivity(),
           ];
 
           // Phones: the status line floats in glass above the tab bar, so the
@@ -157,8 +156,6 @@ class OverviewScreen extends ConsumerWidget {
                         actions,
                         const SizedBox(height: 16),
                         apps,
-                        const SizedBox(height: 16),
-                        const _RecentActivity(),
                       ],
                     ],
                   ),
@@ -186,6 +183,8 @@ class OverviewScreen extends ConsumerWidget {
                     constraints: const BoxConstraints(maxWidth: 460),
                     child: GlassSurface(
                       borderRadius: BorderRadius.circular(16),
+                      // Readable on clear glass like the tab bar (1.5.0).
+                      legible: true,
                       child: NeonStatusBar(ok: statusOk, text: statusText, trailing: statusTime, floating: true),
                     ),
                   ),
@@ -583,25 +582,7 @@ class _PendingHostKeys extends ConsumerWidget {
   }
 }
 
-class _RecentActivity extends ConsumerWidget {
-  const _RecentActivity();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final entries = ref.watch(recentActivityProvider).value ?? const [];
-    return NeonCard(
-      title: 'Recent activity',
-      icon: Icons.history,
-      color: Neon.cyan,
-      tint: 0.02,
-      titleSize: 15,
-      actions: [TextButton(onPressed: () => ShellController.of(context).select(AppSection.activity), child: const Text('View all'))],
-      child: entries.isEmpty
-          ? Text('Nothing yet.', style: Neon.muted(context))
-          : Column(children: [for (final e in entries.take(8)) ActivityTile(entry: e, dense: true)]),
-    );
-  }
-}
+// (Recent activity left the start page in 1.5.0; it is on the Activity page.)
 
 class _Welcome extends StatelessWidget {
   const _Welcome();

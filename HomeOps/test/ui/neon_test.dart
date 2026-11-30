@@ -11,6 +11,7 @@ import 'package:homeops/state/providers.dart';
 import 'package:homeops/ui/neon/neon.dart';
 import 'package:homeops/ui/screens/server_dashboard.dart';
 import 'package:homeops/ui/theme.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 ServerMetrics _metrics(DateTime t, double cpu, {bool temps = true}) => ServerMetrics(
@@ -142,20 +143,51 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Meters'), findsOneWidget);
     expect(find.text('0/1 online'), findsOneWidget);
     expect(find.text('All clear'), findsNothing);
-    expect(find.text('Medicine log'), findsOneWidget);
+    // 1.5.0: the medicine log is one small row of "Today" (no card of its own).
+    expect(find.byTooltip('Medicine log'), findsOneWidget);
+    expect(find.text('Medicine log'), findsNothing);
     expect(find.textContaining('1 server · 0 online'), findsOneWidget);
     expect(find.text('Wake homeserver'), findsNothing, reason: 'no Wake-on-LAN address learned yet');
+    // Recent activity left the start page (1.5.0).
+    expect(find.text('Recent activity'), findsNothing);
 
-    // Tap "Medicine A · 1 tablet" in the morning row: logged with the time.
-    await tester.tap(find.text('Medicine A · 1 tablet').first);
+    // Tap "Medicine A" (the morning chip comes first): logged with the time.
+    await tester.tap(find.text('Medicine A').first);
     await tester.pump(const Duration(milliseconds: 300));
     final today = MedicationRepository.dayOf(DateTime.now());
     expect(s.medications.day(today).keys, contains('${med.id}:$today:morning'));
-    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('1/2'), findsOneWidget);
     // Tap again: undone.
-    await tester.tap(find.text('Medicine A · 1 tablet').first);
+    await tester.tap(find.text('Medicine A').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(s.medications.day(today), isEmpty);
+
+    // 1.5.0: a past day is filled in from the history.
+    await tester.tap(find.byTooltip('Medicine history'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final yId = MedicationRepository.dayOf(yesterday);
+    await tester.tap(find.text(DateFormat('EEE d MMM').format(yesterday)));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text(DateFormat('EEEE d MMMM y').format(yesterday)), findsOneWidget);
+    await tester.tap(find.byType(Checkbox).last); // the night dose
+    await tester.pump(const Duration(milliseconds: 300));
+    final e = s.medications.day(yId)['${med.id}:$yId:night'];
+    expect(e, isNotNull);
+    expect(e!.takenAt, DateTime(yesterday.year, yesterday.month, yesterday.day, 21), reason: 'the usual time of the night dose');
+    await tester.tap(find.text('Done'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pageBack();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     // The summary opens the Servers page with the meters; the list is one
     // tap away.

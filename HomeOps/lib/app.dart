@@ -79,6 +79,7 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
         _services.sync.onResume();
         _services.home.resume();
         _services.google.onResume();
+        _services.health.onResume();
         unawaited(_services.weather.refresh());
         unawaited(_services.companion.run());
       },

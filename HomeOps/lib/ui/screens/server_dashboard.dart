@@ -8,8 +8,10 @@ import '../../models/metrics.dart';
 import '../../models/server.dart';
 import '../../services/monitoring/disk_meters.dart';
 import '../../services/monitoring/monitor_service.dart';
+import '../../services/storage/drive_service.dart';
 import '../neon/neon.dart';
 import '../widgets/common.dart';
+import '../widgets/drive_actions.dart';
 
 /// Neon dashboard of one server: LED meters, CPU and memory scopes, small
 /// metric panels and the per-thread grid. Values that were not measured
@@ -200,6 +202,10 @@ class ServerDashboard extends StatelessWidget {
               : (d.measured ? '${d.mount} is not mounted' : 'No disk data yet'),
           meter: d.connected ? _f(d.usage!.percent) : null,
           heat: true,
+          // 1.5.0: mount it from here (and check, "why", safe unmount).
+          footer: d.measured && info.status == ConnectionStatus.connected && DriveService.validMount(d.mount)
+              ? DriveActions(key: ValueKey('drive-${server.id}-${d.mount}'), server: server, mount: d.mount, mounted: d.connected)
+              : null,
         ),
       _SmallPanel(
         title: 'Network',
@@ -396,6 +402,7 @@ class _SmallPanel extends StatelessWidget {
     this.meter,
     this.heat = false,
     this.showMeter = true,
+    this.footer,
   });
 
   final String title;
@@ -409,8 +416,23 @@ class _SmallPanel extends StatelessWidget {
   /// False for values without a scale (uptime).
   final bool showMeter;
 
+  /// Below the meter (the drive buttons of an external disk).
+  final Widget? footer;
+
   @override
   Widget build(BuildContext context) {
+    final meterView = !showMeter
+        ? const SizedBox(height: 22)
+        : LayoutBuilder(
+            builder: (context, c) => LedMeter(
+              value: meter,
+              color: color,
+              colors: heat ? Neon.heat : null,
+              segments: (c.maxWidth / 13).round().clamp(8, 36),
+              thickness: 22,
+              semanticLabel: title,
+            ),
+          );
     return NeonCard(
       title: title,
       metric: true,
@@ -419,16 +441,7 @@ class _SmallPanel extends StatelessWidget {
       value: value,
       subtitle: subtitle,
       titleSize: 15,
-      child: !showMeter ? const SizedBox(height: 22) : LayoutBuilder(
-        builder: (context, c) => LedMeter(
-          value: meter,
-          color: color,
-          colors: heat ? Neon.heat : null,
-          segments: (c.maxWidth / 13).round().clamp(8, 36),
-          thickness: 22,
-          semanticLabel: title,
-        ),
-      ),
+      child: footer == null ? meterView : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [meterView, const SizedBox(height: 8), footer!]),
     );
   }
 }

@@ -17,6 +17,7 @@ import '../widgets/page.dart';
 import 'glass_settings.dart';
 import 'google_data_panel.dart';
 import 'home_settings_screen.dart';
+import 'sleep_screen.dart' show HealthPanel;
 import 'sync_panel.dart';
 
 Color _phosphorSwatch(Phosphor p) => switch (p) {
@@ -132,7 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Medicine log on the start page'),
-          subtitle: const Text('Morning and night logging with a 30-day history.'),
+          subtitle: const Text('Morning and night doses in one row of "Today", with a history where past days can be filled in.'),
           value: s.medicationCard,
           onChanged: (v) => save(s.copyWith(medicationCard: v)),
         ),
@@ -142,6 +143,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           subtitle: const Text('Greeting, weather at your main place, what is coming up.'),
           value: s.todayCard,
           onChanged: (v) => save(s.copyWith(todayCard: v)),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('24-hour clock'),
+          subtitle: Text(s.use24h ? 'Times like 21:30.' : 'Off: times like 9:30 PM.'),
+          value: s.use24h,
+          onChanged: (v) => save(s.copyWith(use24h: v)),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -156,6 +164,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final accounts = [
       const Padding(padding: EdgeInsets.only(bottom: 16), child: SyncPanel()),
       const Padding(padding: EdgeInsets.only(bottom: 16), child: GoogleDataPanel()),
+      const Padding(padding: EdgeInsets.only(bottom: 16), child: HealthPanel()),
       section('Home Assistant', Icons.home_outlined, [
         ValueListenableBuilder(
           valueListenable: ref.read(servicesProvider).home.status,

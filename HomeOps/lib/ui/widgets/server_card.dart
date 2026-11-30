@@ -5,11 +5,13 @@ import '../../core/formatters.dart';
 import '../../models/connection.dart';
 import '../../models/server.dart';
 import '../../services/monitoring/disk_meters.dart';
+import '../../services/storage/drive_service.dart';
 import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../shell/app_shell.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'drive_actions.dart';
 import 'wol_dialogs.dart';
 
 /// Compact live summary of a server.
@@ -131,6 +133,17 @@ class ServerCard extends ConsumerWidget {
                               ? '${Fmt.bytes(d.usage!.used)} / ${Fmt.bytes(d.usage!.total)}'
                               : (d.measured ? 'Not connected' : Fmt.unknown),
                         ),
+                        // 1.5.0: mount it from here.
+                        if (!d.connected && d.measured && info.status == ConnectionStatus.connected && DriveService.validMount(d.mount))
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                              onPressed: () => showDriveMountSheet(context, server, d.mount),
+                              icon: const Icon(Icons.usb, size: 18),
+                              label: Text('Mount ${d.label}'),
+                            ),
+                          ),
                       ],
                       const SizedBox(height: 10),
                       if (recent.length > 2) Sparkline(values: recent, maxValue: 100, height: 34, capacity: 60, color: Neon.cpu),

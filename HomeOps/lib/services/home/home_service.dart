@@ -102,6 +102,8 @@ class HomeService {
     HaConnector? connector,
     this.confirmTimeout = const Duration(seconds: 10),
     this.appTimeout = const Duration(seconds: 15),
+    this.tvStepTimeout = const Duration(milliseconds: 1500),
+    this.tvSettle = const Duration(milliseconds: 700),
     this.onTokenChanged,
   })  : _db = db,
         _secrets = secrets,
@@ -119,6 +121,12 @@ class HomeService {
 
   /// How long the Apple TV may take to report the opened app.
   final Duration appTimeout;
+
+  /// The Bluetooth shortcut: how long one Menu press may take to close
+  /// Settings, and the pause before keys are sent to a screen that just
+  /// opened.
+  final Duration tvStepTimeout;
+  final Duration tvSettle;
 
   /// Called after the token was changed here (sync sends it on).
   final void Function()? onTokenChanged;
@@ -571,7 +579,7 @@ class HomeService {
           call: (c) => c.callService('media_player', cmd == 'next' ? 'media_next_track' : 'media_previous_track', entityId: entityId),
           done: (e) => e.mediaTitle != title,
           confirmed: 'Changed (confirmed)',
-          notConfirmed: 'Sent; the Echo did not report a new title',
+          notConfirmed: 'Sent; no new title was reported',
         );
     }
     return Future.value(OpResult.failed('Unknown command $cmd'));
@@ -616,6 +624,167 @@ class HomeService {
       notConfirmed: 'The Apple TV did not confirm (asleep or not reachable?)',
       alreadyText: '$app is already open',
     );
+  }
+
+  // ---- Apple TV remote (1.5.0) --------------------------------------------
+
+  /// Keys of Home Assistant's Apple TV remote (remote.send_command). Nothing
+  /// else is ever sent.
+  static const remoteKeys = {
+    'up', 'down', 'left', 'right', 'select', 'menu', 'home', 'top_menu', 'control_center', //
+    'play', 'pause', 'play_pause', 'next', 'previous', 'skip_forward', 'skip_backward', //
+    'volume_up', 'volume_down', 'wakeup', 'suspend', 'turn_on', 'turn_off',
+  };
+
+  /// Keys that can be held (hold_secs).
+  static const holdKeys = {'up', 'down', 'left', 'right', 'select', 'menu', 'home'};
+
+  /// Keys a recorded Bluetooth path may use.
+  static const pathKeys = {'up', 'down', 'left', 'right', 'select', 'menu'};
+
+  /// tvOS Settings.
+  static const tvSettingsApp = 'com.apple.TVSettings';
+
+  static bool inTvSettings(HaEntity e) => e.appId == tvSettingsApp || (e.appId == null && (e.appName ?? '').toLowerCase() == 'settings');
+
+  /// Presses [keys] on the Apple TV's remote. Key presses have no state to
+  /// confirm: the result says "Sent" (or why it failed).
+  Future<OpResult> tvKeys(String mediaPlayer, List<String> keys, {int repeats = 1, double? delaySecs, double? holdSecs}) async {
+    final c = _conn;
+    if (c == null) return const OpResult.failed('Home Assistant is not connected.');
+    final remote = remoteFor(mediaPlayer);
+    if (remote == null) return const OpResult.failed('Home Assistant has no remote for this Apple TV.');
+    final bad = [for (final k in keys) if (!remoteKeys.contains(k)) k];
+    if (keys.isEmpty || bad.isNotEmpty) return OpResult.failed('Not a remote key: ${bad.join(', ')}');
+    if (holdSecs != null && !keys.every(holdKeys.contains)) return const OpResult.failed('That key cannot be held.');
+    try {
+      await c.callService('remote', 'send_command', entityId: remote, data: {
+        'command': keys.length == 1 ? keys.single : keys,
+        if (repeats > 1) 'num_repeats': repeats.clamp(1, 20),
+        'delay_secs': ?delaySecs,
+        'hold_secs': ?holdSecs,
+      });
+      return const OpResult(OpOutcome.notConfirmed, 'Sent');
+    } on HaException catch (e) {
+      return OpResult.failed(e.message);
+    } catch (e) {
+      return OpResult.failed('$e');
+    }
+  }
+
+  /// Volume up / down: the player's own volume step when it has one, else
+  /// the remote's volume keys (they work when the Apple TV controls the
+  /// TV or the speakers, by HDMI-CEC, a HomePod or an AirPlay speaker).
+  Future<OpResult> volumeStep(String entityId, bool up) async {
+    final e = _entities[entityId];
+    final c = _conn;
+    if (c == null) return const OpResult.failed('Home Assistant is not connected.');
+    if (e != null && e.supports(MediaFeature.volumeStep)) {
+      try {
+        await c.callService('media_player', up ? 'volume_up' : 'volume_down', entityId: entityId);
+        return const OpResult(OpOutcome.notConfirmed, 'Sent');
+      } on HaException catch (x) {
+        return OpResult.failed(x.message);
+      }
+    }
+    return tvKeys(entityId, [up ? 'volume_up' : 'volume_down']);
+  }
+
+  /// The recorded way from the top of Settings to Bluetooth, per Apple TV
+  /// (synced; recorded once by the owner because the order of Settings
+  /// differs between tvOS versions).
+  List<String> tvBluetoothPath(String entityId) {
+    try {
+      final v = jsonDecode(_shared.get('appletv.bluetooth.$entityId') ?? '[]');
+      final keys = v is List ? [for (final k in v) '$k'] : const <String>[];
+      return keys.every(pathKeys.contains) && keys.length <= 30 ? keys : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Saves [keys] (an empty list forgets the way).
+  void saveTvBluetoothPath(String entityId, List<String> keys) {
+    if (!keys.every(pathKeys.contains) || keys.length > 30) return;
+    _shared.set('appletv.bluetooth.$entityId', jsonEncode(keys));
+    _bump();
+  }
+
+  /// Opens Settings at the top of its list: wakes the Apple TV, opens
+  /// Settings, backs out of whatever screen Settings was left on (Menu
+  /// until the Apple TV reports that Settings closed), opens it again and
+  /// moves to the first row.
+  Future<OpResult> openTvSettingsTop(String entityId, {String done = 'Settings is open at the top (the Apple TV confirmed)'}) async {
+    final c = _conn;
+    if (c == null) return const OpResult.failed('Home Assistant is not connected.');
+    final e = _entities[entityId];
+    if (e == null) return const OpResult.failed('The Apple TV is not known to Home Assistant.');
+    if (e.unavailable) return _finish(entityId, const OpResult.failed('The Apple TV is not reachable.'));
+    if (remoteFor(entityId) == null) return _finish(entityId, const OpResult.failed('Home Assistant has no remote for this Apple TV.'));
+    void step(String label) {
+      _ops[entityId] = DeviceOp(entityId: entityId, label: label, started: DateTime.now());
+      _bump();
+    }
+
+    Future<bool> launch() async {
+      final open = inTvSettings(_entities[entityId]!) ? Future.value(true) : _waitFor(c, entityId, inTvSettings, tvStepTimeout * 3);
+      try {
+        await c.callService('media_player', 'play_media', entityId: entityId, data: {'media_content_type': 'app', 'media_content_id': tvSettingsApp});
+      } on HaException {
+        // Older Home Assistant: open it by its name in the app list.
+        final name = (_entities[entityId]?.sourceList ?? const <String>[]).where((s) => s.toLowerCase() == 'settings').firstOrNull;
+        if (name == null) rethrow;
+        await c.callService('media_player', 'select_source', entityId: entityId, data: {'source': name});
+      }
+      return await open || inTvSettings(_entities[entityId]!);
+    }
+
+    try {
+      if (tvAsleep(e)) {
+        step('Waking the Apple TV…');
+        final woke = _waitFor(c, entityId, tvAwake, tvStepTimeout * 2);
+        await c.callService('media_player', 'turn_on', entityId: entityId);
+        await woke;
+      }
+      step('Opening Settings…');
+      if (!await launch()) return _finish(entityId, const OpResult.notConfirmed('The Apple TV did not report that Settings opened.'));
+      step('Going to the top of Settings…');
+      // Back out to the Settings list; one Menu more closes Settings.
+      var left = false;
+      for (var i = 0; i < 10 && !left; i++) {
+        final gone = _waitFor(c, entityId, (x) => !inTvSettings(x), tvStepTimeout);
+        await c.callService('remote', 'send_command', entityId: remoteFor(entityId), data: {'command': 'menu'});
+        left = await gone;
+      }
+      if (!left) return _finish(entityId, const OpResult.notConfirmed('Settings did not close with Menu; the Apple TV may be on another screen.'));
+      if (!await launch()) return _finish(entityId, const OpResult.notConfirmed('The Apple TV did not report that Settings opened again.'));
+      await Future<void>.delayed(tvSettle);
+      await c.callService('remote', 'send_command', entityId: remoteFor(entityId), data: {'command': 'up', 'num_repeats': 8, 'delay_secs': 0.15});
+      return _finish(entityId, OpResult.confirmed(done, state: _entities[entityId]));
+    } on HaException catch (x) {
+      return _finish(entityId, OpResult.failed(x.message));
+    } catch (x) {
+      return _finish(entityId, OpResult.failed('$x'));
+    }
+  }
+
+  /// The Bluetooth shortcut: Settings at the top, then the recorded way.
+  Future<OpResult> openTvBluetooth(String entityId) async {
+    final path = tvBluetoothPath(entityId);
+    if (path.isEmpty) return const OpResult.failed('Record the way to Bluetooth first (Remote → Bluetooth shortcut).');
+    final top = await openTvSettingsTop(entityId);
+    if (!top.ok) return top;
+    final c = _conn;
+    if (c == null) return _finish(entityId, const OpResult.failed('Home Assistant is not connected.'));
+    _ops[entityId] = DeviceOp(entityId: entityId, label: 'Going to Bluetooth…', started: DateTime.now());
+    _bump();
+    try {
+      await Future<void>.delayed(tvSettle);
+      await c.callService('remote', 'send_command', entityId: remoteFor(entityId), data: {'command': path, 'delay_secs': 0.6});
+    } on HaException catch (x) {
+      return _finish(entityId, OpResult.failed(x.message));
+    }
+    return _finish(entityId, OpResult.confirmed('Settings is open (the Apple TV confirmed); the ${path.length} steps to Bluetooth were sent', state: _entities[entityId]));
   }
 
   Future<OpResult> _op(

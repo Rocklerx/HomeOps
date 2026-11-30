@@ -14,6 +14,7 @@ import '../widgets/page.dart';
 import 'medication_screen.dart';
 import 'today_card.dart';
 import 'weather_screen.dart';
+import '../../core/formatters.dart';
 
 Color backupColor(BackupHealth h) => switch (h) {
       BackupHealth.ok => AppColors.success,
@@ -86,7 +87,7 @@ class MorningViewScreen extends ConsumerWidget {
                         for (final e in events)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Text('${e.allDay ? 'All day' : DateFormat.Hm().format(e.start)}  ${e.title}'),
+                            child: Text('${e.allDay ? 'All day' : Fmt.clock(e.start)}  ${e.title}'),
                           ),
                       ]),
           ),

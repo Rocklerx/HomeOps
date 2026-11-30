@@ -10,9 +10,11 @@ import '../../services/weather/weather.dart';
 import '../../services/weather/weather_service.dart';
 import '../../state/providers.dart';
 import '../neon/neon.dart';
+import '../shell/app_shell.dart' show hiddenPageBack;
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
+import '../../core/formatters.dart';
 
 /// Material icon for a WMO weather code.
 IconData weatherIcon(int? code, {bool day = true}) => switch (code) {
@@ -51,7 +53,7 @@ String? rainLine(Forecast f, {DateTime? now}) {
   if (r == null) return null;
   final mm = r.amountMm >= 0.1 ? ', about ${fmtMm(r.amountMm)}' : '';
   if (r.raining || !r.start.isAfter(placeNow.add(const Duration(minutes: 5)))) return 'Raining now (${r.chance} %)$mm';
-  return 'Rain ${r.chance} % from about ${DateFormat.Hm().format(r.start)}$mm';
+  return 'Rain ${r.chance} % from about ${Fmt.clock(r.start)}$mm';
 }
 
 /// Weather of the user's places: now, next two hours, hourly, seven days.
@@ -74,6 +76,7 @@ class _WeatherScreenState extends ConsumerState<WeatherScreen> {
         final current = places.where((p) => p.place.id == _placeId).firstOrNull ?? places.firstOrNull;
         return PageScaffold(
           scrollUnderBar: true,
+          leading: hiddenPageBack(context),
           title: 'Weather',
           subtitle: current == null ? 'Your places' : [current.place.name, if (current.place.region.isNotEmpty) current.place.region].join(' · '),
           actions: [
@@ -230,7 +233,7 @@ class _NowCard extends StatelessWidget {
           if (age > const Duration(hours: 1) || error != null) ...[
             const SizedBox(height: 8),
             Text(
-              'Forecast from ${DateFormat('d MMM, HH:mm').format(forecast.fetchedAt)}${error != null ? ' · $error' : ''}',
+              'Forecast from ${Fmt.dateClock('d MMM,', forecast.fetchedAt)}${error != null ? ' · $error' : ''}',
               style: Neon.muted(context, size: 11.5),
             ),
           ],
@@ -267,7 +270,7 @@ class _NextTwoHours extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   child: Semantics(
-                    label: '${DateFormat.Hm().format(s.time)}: rain ${s.rainChance ?? '?'} %, ${fmtMm(s.rainMm)}',
+                    label: '${Fmt.clock(s.time)}: rain ${s.rainChance ?? '?'} %, ${fmtMm(s.rainMm)}',
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -282,7 +285,7 @@ class _NextTwoHours extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        FittedBox(fit: BoxFit.scaleDown, child: Text(DateFormat.Hm().format(s.time), style: Neon.muted(context, size: 10))),
+                        FittedBox(fit: BoxFit.scaleDown, child: Text(Fmt.clock(s.time), style: Neon.muted(context, size: 10))),
                       ],
                     ),
                   ),
@@ -448,7 +451,7 @@ class _Footer extends StatelessWidget {
       spacing: 16,
       children: [
         if (today?.sunrise != null && today?.sunset != null)
-          Text('Sunrise ${DateFormat.Hm().format(today!.sunrise!)} · Sunset ${DateFormat.Hm().format(today.sunset!)}', style: Neon.muted(context, size: 12)),
+          Text('Sunrise ${Fmt.clock(today!.sunrise!)} · Sunset ${Fmt.clock(today.sunset!)}', style: Neon.muted(context, size: 12)),
         InkWell(
           onTap: () => launchUrl(Uri.parse('https://open-meteo.com/'), mode: LaunchMode.externalApplication),
           child: Text('Weather data by Open-Meteo.com', style: Neon.muted(context, size: 12).copyWith(decoration: TextDecoration.underline)),

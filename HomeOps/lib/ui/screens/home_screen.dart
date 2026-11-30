@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/home/ha_client.dart';
@@ -12,10 +11,13 @@ import '../neon/neon.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
+import 'apple_tv_remote.dart';
 import 'home_settings_screen.dart';
 import 'light_sheet.dart';
 import 'scene_sheet.dart';
+import '../../core/formatters.dart';
 
+export 'apple_tv_remote.dart' show showAppleTvRemote;
 export 'light_sheet.dart' show showLightSheet;
 
 /// Apps offered first on the Apple TV (when it has them installed).
@@ -374,7 +376,7 @@ String _since(DateTime? t) {
   if (t == null) return '';
   final now = DateTime.now();
   final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
-  return ' since ${sameDay ? DateFormat.Hm().format(t) : DateFormat('d MMM HH:mm').format(t)}';
+  return ' since ${sameDay ? Fmt.clock(t) : Fmt.dateClock('d MMM,', t)}';
 }
 
 /// An Echo: online from the network check (Ping), "now playing" from
@@ -530,8 +532,34 @@ class AppleTvCard extends ConsumerWidget {
     final power = compact
         ? IconButton.filledTonal(tooltip: powerLabel, onPressed: onPower, icon: Icon(Icons.power_settings_new, size: 20, color: reachable ? (awake ? AppColors.success : null) : null))
         : IconButton(tooltip: powerLabel, onPressed: onPower, icon: Icon(Icons.power_settings_new, color: reachable ? (awake ? AppColors.success : AppColors.neutral) : null));
+    final hasRemote = home.remoteFor(device.entityId) != null;
+    final bluetooth = home.tvBluetoothPath(device.entityId).isNotEmpty;
+    // 1.5.0: the remote, and one tap to the Bluetooth settings (once its way
+    // is recorded in the remote).
+    final remote = compact
+        ? IconButton.filledTonal(tooltip: 'Remote', onPressed: reachable && hasRemote ? () => unawaited(showAppleTvRemote(context, device)) : null, icon: const Icon(Icons.settings_remote_outlined, size: 20))
+        : FilledButton.tonalIcon(
+            onPressed: reachable && hasRemote ? () => unawaited(showAppleTvRemote(context, device)) : null,
+            icon: const Icon(Icons.settings_remote_outlined, size: 18),
+            label: const Text('Remote'),
+          );
+    final bt = !bluetooth
+        ? null
+        : (compact
+            ? IconButton.filledTonal(
+                tooltip: 'Bluetooth settings on the Apple TV',
+                onPressed: reachable && !busy ? () => unawaited(home.openTvBluetooth(device.entityId)) : null,
+                icon: const Icon(Icons.bluetooth, size: 20),
+              )
+            : FilledButton.tonalIcon(
+                onPressed: reachable && !busy ? () => unawaited(home.openTvBluetooth(device.entityId)) : null,
+                icon: const Icon(Icons.bluetooth, size: 18),
+                label: const Text('Bluetooth'),
+              ));
     final buttons = Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
       if (compact) power,
+      if (compact) remote,
+      if (compact) ?bt,
       for (final q in quick)
         FilledButton.tonalIcon(
           onPressed: reachable && !busy ? () => unawaited(home.launchApp(device.entityId, q)) : null,
@@ -551,7 +579,14 @@ class AppleTvCard extends ConsumerWidget {
         ? null
         : Text(op.pending ? op.label : '${op.result!.ok ? '✓' : '✗'} ${op.result!.message}',
             style: TextStyle(fontSize: 12, color: op.pending ? AppColors.info : (op.result!.ok ? AppColors.success : AppColors.danger)));
-    if (compact) return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [buttons, ?feedback]);
+    final playing = reachable && appleTvHasMedia(e);
+    if (compact) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (playing) Padding(padding: const EdgeInsets.only(bottom: 6), child: AppleTvNowPlaying(device: device, compact: true)),
+        buttons,
+        ?feedback,
+      ]);
+    }
     return NeonCard(
       color: color,
       tint: 0.04,
@@ -564,12 +599,15 @@ class AppleTvCard extends ConsumerWidget {
           Flexible(child: Text(status, style: Neon.muted(context, size: 12), textAlign: TextAlign.end)),
           power,
         ]),
+        if (reachable && awake) ...[const SizedBox(height: 8), AppleTvNowPlaying(device: device)],
         const SizedBox(height: 6),
         if (reachable && apps.isEmpty)
           Text('The Apple TV has not reported its apps yet.', style: Neon.muted(context, size: 12.5))
         else if (reachable && quick.isEmpty)
           Text('None of ${quickApps.join(', ')} is installed (as reported by the Apple TV).', style: Neon.muted(context, size: 12.5)),
         buttons,
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 6, children: [remote, ?bt]),
         if (feedback != null) ...[const SizedBox(height: 6), feedback],
       ]),
     );

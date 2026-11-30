@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>HomeOps connects to your own servers on the local network over SSH and can scan your network for SSH servers when you ask it to.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>HomeOps reads your sleep and the doses you log in Medications to show them in its daily card and medicine log. It never writes to Apple Health.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

@@ -1,16 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/google/google_data.dart';
 import '../../state/providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../../core/formatters.dart';
 
-/// Settings: read-only Google Calendar (primary calendar) and Google Tasks
-/// for the Today card and the event / task reminders.
+/// Settings: Google Calendar (primary calendar; events can be added and
+/// changed on the Calendar page since 1.5.0) and Google Tasks (read only)
+/// for the Today card, the Calendar page and the event / task reminders.
 class GoogleDataPanel extends ConsumerWidget {
   const GoogleDataPanel({super.key});
 
@@ -32,7 +33,8 @@ class GoogleDataPanel extends ConsumerWidget {
               const SectionHeader(
                 title: 'Google Calendar and Tasks',
                 icon: Icons.event_note_outlined,
-                subtitle: 'Read only: your primary calendar (next 3 days) and open tasks, for "Today" and the event and task reminders. Kept on this device only.',
+                subtitle: 'Your primary calendar and open tasks, for "Today", the Calendar page and the event and task reminders. '
+                    'Events you add or change on the Calendar page are saved in Google Calendar; tasks are read only. What is read stays on this device.',
               ),
               if (!s.available)
                 const Text('This build has no Google sign-in.')
@@ -45,22 +47,27 @@ class GoogleDataPanel extends ConsumerWidget {
                       : [
                           if (s.calendar) 'Calendar: $events event${events == 1 ? '' : 's'}',
                           if (s.tasks) 'Tasks: $tasks open',
-                          if (s.lastRead != null) 'read ${DateFormat('d MMM HH:mm').format(s.lastRead!)}',
+                          if (s.lastRead != null) 'read ${Fmt.dateClock('d MMM,', s.lastRead!)}',
                         ].join(' · '),
                 ),
                 if (s.connected && (!s.calendar || !s.tasks))
                   Text(
                     'Google allowed only ${s.calendar ? 'Calendar' : 'Tasks'}. Press "Connect" again and tick both boxes to use the other too.',
                     style: const TextStyle(color: AppColors.warning),
+                  )
+                else if (s.connected && !s.calendarWrite)
+                  Text(
+                    'Calendar is read only on this device (connected before 1.5.0). Press "Allow changes" to add and change events on the Calendar page.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 if (s.error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(s.error!, style: const TextStyle(color: AppColors.danger))),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (!s.connected || !s.calendar || !s.tasks)
+                  if (!s.connected || !s.calendar || !s.tasks || !s.calendarWrite)
                     FilledButton.icon(
                       onPressed: s.busy ? null : () => unawaited(g.connect()),
                       icon: const Icon(Icons.link, size: 18),
-                      label: const Text('Connect'),
+                      label: Text(s.connected && s.calendar && s.tasks ? 'Allow changes' : 'Connect'),
                     ),
                   if (s.connected)
                     OutlinedButton.icon(

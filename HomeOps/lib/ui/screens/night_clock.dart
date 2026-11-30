@@ -10,6 +10,7 @@ import '../../services/companion/companion_engine.dart';
 import '../../services/weather/weather.dart';
 import '../../state/providers.dart';
 import 'weather_screen.dart';
+import '../../core/formatters.dart';
 
 /// Dim red clock for the night (Good night scene): tomorrow's weather and
 /// the first reminder of tomorrow. The screen stays on while it is shown
@@ -73,10 +74,18 @@ class _NightClockScreenState extends ConsumerState<NightClockScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(
-                      DateFormat.Hm().format(now),
-                      style: TextStyle(color: _red.withValues(alpha: 0.72), fontSize: 120, fontWeight: FontWeight.w300, height: 1, fontFeatures: const [FontFeature.tabularFigures()]),
-                    ),
+                    // 12-hour: "9:41" large, "PM" small beside it.
+                    Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(
+                        Fmt.use24h ? Fmt.clock(now) : DateFormat('h:mm').format(now),
+                        style: TextStyle(color: _red.withValues(alpha: 0.72), fontSize: 120, fontWeight: FontWeight.w300, height: 1, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                      if (!Fmt.use24h)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 10, bottom: 14),
+                          child: Text(DateFormat('a').format(now), style: TextStyle(color: _red.withValues(alpha: 0.55), fontSize: 30, fontWeight: FontWeight.w400)),
+                        ),
+                    ]),
                     const SizedBox(height: 6),
                     Text(DateFormat('EEEE d MMMM').format(now), style: small),
                     const SizedBox(height: 22),
@@ -91,7 +100,7 @@ class _NightClockScreenState extends ConsumerState<NightClockScreen> {
                       ]),
                     if (first != null) ...[
                       const SizedBox(height: 8),
-                      Text('First reminder ${DateFormat.Hm().format(first.dueAt)} · ${first.title}', style: small),
+                      Text('First reminder ${Fmt.clock(first.dueAt)} · ${first.title}', style: small),
                     ],
                   ]),
                 ),

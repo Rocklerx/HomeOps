@@ -192,6 +192,72 @@ void main() {
     dispose();
   });
 
+  // 1.5.0: the 1.4.0 blur showed steps ("pixelated"); now dense and soft.
+  testWidgets('the label blur is smooth: no faint copies of a sharp edge', (tester) async {
+    await tester.runAsync(LiquidGlass.precache);
+    if (!LiquidGlass.refraction) {
+      markTestSkipped('Shader filters need Impeller (flutter test --enable-impeller).');
+      return;
+    }
+    // A single black-to-white edge at x = 200, right behind the middle tab.
+    final edge = Row(children: const [
+      Expanded(child: ColoredBox(color: Color(0xFF000000))),
+      Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
+    ]);
+    final (red, dispose) = await tabBar(tester, background: edge, labelBlur: 1.2);
+    // Across the edge the values only rise (a smooth ramp, no ripples).
+    var last = -1;
+    for (var x = 190; x <= 210; x++) {
+      final v = red(x, 131);
+      expect(v, greaterThanOrEqualTo(last - 2), reason: 'x=$x');
+      last = v;
+    }
+    // Light: a few pixels from the edge the page is as it was.
+    expect(red(194, 131), lessThan(12));
+    expect(red(206, 131), greaterThan(243));
+    dispose();
+  });
+
+  testWidgets('the status bar is softened behind its whole text line, not outside', (tester) async {
+    await tester.runAsync(LiquidGlass.precache);
+    if (!LiquidGlass.refraction) {
+      markTestSkipped('Shader filters need Impeller (flutter test --enable-impeller).');
+      return;
+    }
+    tester.view.physicalSize = const Size(400, 200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: RepaintBoundary(
+        key: key,
+        child: Stack(children: [
+          Positioned.fill(child: stripes),
+          Positioned(
+            left: 20,
+            top: 100,
+            width: 360,
+            height: 44,
+            child: refractionOnlyForTesting(borderRadius: BorderRadius.circular(16), tabs: 1, labelFull: true, labelBlur: 1.2, child: const SizedBox.expand()),
+          ),
+        ]),
+      ),
+    ));
+    await tester.pump();
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+    final image = (await tester.runAsync(() => boundary.toImage()))!;
+    final data = (await tester.runAsync(() => image.toByteData(format: ui.ImageByteFormat.rawRgba)))!;
+    int red(int x, int y) => data.getUint8((y * image.width + x) * 4);
+    // Softened across the line (left part, middle, right part) ...
+    for (final x in [70, 200, 330]) {
+      expect(contrast(red, x - 4, x + 4, 122), lessThan(110), reason: 'x=$x');
+    }
+    // ... and untouched above the bar.
+    expect(contrast(red, 196, 204, 60), greaterThan(200));
+    image.dispose();
+  });
+
   testWidgets('the slight darkening behind the labels is small', (tester) async {
     await tester.runAsync(LiquidGlass.precache);
     if (!LiquidGlass.refraction) {

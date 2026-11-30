@@ -94,6 +94,41 @@ class HaEntity {
   String? get appId => _text('app_id');
   String? get source => _text('source');
   String? get entityPicture => _text('entity_picture');
+
+  /// TV shows (Apple TV): series, season and episode.
+  String? get mediaSeries => _text('media_series_title');
+  String? get mediaSeason => _numText('media_season');
+  String? get mediaEpisode => _numText('media_episode');
+
+  /// Length and position of what is playing, in seconds (when reported).
+  double? get mediaDuration => _num('media_duration');
+  double? get mediaPosition => _num('media_position');
+  DateTime? get mediaPositionAt {
+    final v = attributes['media_position_updated_at'];
+    return v is String ? DateTime.tryParse(v)?.toLocal() : null;
+  }
+
+  /// The position at [now]: while playing it runs on from the last report.
+  double? positionAt(DateTime now) {
+    final p = mediaPosition;
+    if (p == null) return null;
+    final at = mediaPositionAt;
+    var v = p;
+    if (playing && at != null && now.isAfter(at)) v += now.difference(at).inMilliseconds / 1000;
+    final d = mediaDuration;
+    return d != null && d > 0 ? v.clamp(0, d).toDouble() : v;
+  }
+
+  double? _num(String k) {
+    final v = attributes[k];
+    return v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
+  }
+
+  String? _numText(String k) {
+    final v = attributes[k];
+    if (v is num) return v == v.roundToDouble() ? '${v.round()}' : '$v';
+    return v is String && v.trim().isNotEmpty ? v.trim() : null;
+  }
   List<String> get sourceList {
     final s = attributes['source_list'];
     return s is List ? [for (final x in s) if (x is String && x.trim().isNotEmpty) x.trim()] : const [];
@@ -118,11 +153,17 @@ class HaEntity {
 /// media_player feature bits (Home Assistant MediaPlayerEntityFeature).
 abstract final class MediaFeature {
   static const pause = 1;
+  static const seek = 2;
   static const volumeSet = 4;
+  static const volumeMute = 8;
   static const previousTrack = 16;
   static const nextTrack = 32;
   static const turnOn = 128;
+  static const turnOff = 256;
+  static const playMedia = 512;
+  static const volumeStep = 1024;
   static const selectSource = 2048;
+  static const stop = 4096;
   static const play = 16384;
 }
 

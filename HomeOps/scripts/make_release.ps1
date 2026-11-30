@@ -42,7 +42,8 @@ $files = @(
   "HomeOps-Windows-$version-Setup.exe",
   "HomeOps-Windows-$version-portable.zip",
   "HomeOps-Android-$version.apk",
-  "HomeOps-iOS-$version-unsigned.ipa"
+  "HomeOps-iOS-$version-unsigned.ipa",
+  "HomeOps-iOS-$version-health-test.ipa"
 ) | Where-Object { Test-Path (Join-Path $releases $_) }
 
 $lines = foreach ($f in $files) {

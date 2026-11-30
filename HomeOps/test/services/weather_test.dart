@@ -80,7 +80,8 @@ void main() {
       expect(r.chance, 80);
       expect(r.amountMm, closeTo(1.2, 1e-9));
       expect(r.raining, isFalse);
-      expect(rainLine(f, now: DateTime.utc(2026, 11, 28, 6, 35)), 'Rain 80 % from about 12:30, about 1.2 mm');
+      // 1.5.0: on the 12-hour clock (the default).
+      expect(rainLine(f, now: DateTime.utc(2026, 11, 28, 6, 35)), 'Rain 80 % from about 12:30 PM, about 1.2 mm');
       // Not within the window, or below the chance asked for: no rain.
       expect(f.rainOutlook(DateTime(2026, 11, 28, 12, 5), within: const Duration(minutes: 15)), isNull);
       expect(f.rainOutlook(DateTime(2026, 11, 28, 12, 5), minChance: 90), isNull);

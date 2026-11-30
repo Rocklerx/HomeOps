@@ -57,14 +57,16 @@ vec4 sampleAt(vec2 px) {
   return texture(uTexture, uv);
 }
 
-// Small Gaussian blur around px: 5 x 5 samples, 0.8 sigma apart.
+// Small, soft Gaussian blur around px: 7 x 7 samples half a sigma apart, out
+// to 1.5 sigma. (1.4.0 used 5 x 5 samples 0.8 sigma apart, which showed as
+// steps and faint copies of the page: "pixelated".)
 vec4 blurAt(vec2 px, float sigma) {
-  float h = 0.8 * sigma;
+  float h = 0.5 * sigma;
   vec4 sum = vec4(0.0);
   float wsum = 0.0;
-  for (int j = -2; j <= 2; j++) {
-    for (int i = -2; i <= 2; i++) {
-      float w = exp(-0.32 * float(i * i + j * j));
+  for (int j = -3; j <= 3; j++) {
+    for (int i = -3; i <= 3; i++) {
+      float w = exp(-0.125 * float(i * i + j * j));
       sum += w * sampleAt(px + vec2(float(i), float(j)) * h);
       wsum += w;
     }

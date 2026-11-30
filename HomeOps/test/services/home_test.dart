@@ -50,7 +50,16 @@ void main() {
     secrets = MemorySecretStore();
     shared = SharedSettings(db);
     repo = HomeRepository(db, shared);
-    home = HomeService(db: db, secrets: secrets, shared: shared, repo: repo, confirmTimeout: const Duration(milliseconds: 800), appTimeout: const Duration(milliseconds: 800));
+    home = HomeService(
+      db: db,
+      secrets: secrets,
+      shared: shared,
+      repo: repo,
+      confirmTimeout: const Duration(milliseconds: 800),
+      appTimeout: const Duration(milliseconds: 800),
+      tvStepTimeout: const Duration(milliseconds: 400),
+      tvSettle: const Duration(milliseconds: 20),
+    );
   });
 
   tearDown(() async {
@@ -448,6 +457,74 @@ void main() {
       final r = await home.setTvPower('media_player.apple_tv', true);
       expect(r.outcome, OpOutcome.failed);
       expect(r.message, contains('not reachable'));
+    });
+  });
+
+  // 1.5.0: a remote, volume and a one-tap way to the Bluetooth settings.
+  group('Apple TV remote', () {
+    test('only known keys are sent; a key press says "Sent"', () async {
+      await connect();
+      final r = await home.tvKeys('media_player.apple_tv', ['up']);
+      expect(r.message, 'Sent');
+      expect(r.outcome, isNot(OpOutcome.failed));
+      final last = ha.calls.last;
+      expect(last['service'], 'send_command');
+      expect((last['target']! as Map)['entity_id'], 'remote.apple_tv');
+      expect((last['service_data']! as Map)['command'], 'up');
+      final n = ha.calls.length;
+      final bad = await home.tvKeys('media_player.apple_tv', ['up; reboot']);
+      expect(bad.outcome, OpOutcome.failed);
+      final held = await home.tvKeys('media_player.apple_tv', ['play'], holdSecs: 1);
+      expect(held.outcome, OpOutcome.failed);
+      expect(ha.calls.length, n, reason: 'nothing was sent');
+      // Holding OK and repeating an arrow.
+      await home.tvKeys('media_player.apple_tv', ['select'], holdSecs: 1);
+      expect((ha.calls.last['service_data']! as Map)['hold_secs'], 1);
+      await home.tvKeys('media_player.apple_tv', ['down'], repeats: 5);
+      expect((ha.calls.last['service_data']! as Map)['num_repeats'], 5);
+    });
+
+    test('volume: the player\'s own step when it has one, else the remote\'s keys', () async {
+      await connect();
+      await home.volumeStep('media_player.apple_tv', true);
+      expect(ha.calls.last['service'], 'send_command');
+      await _until(() => ha.remoteKeys.isNotEmpty);
+      expect(ha.remoteKeys.last, 'volume_up');
+      ha.put('media_player.apple_tv', 'idle', {'supported_features': 2048 | 128 | 256 | 1024, 'volume_level': 0.5});
+      await _until(() => home.entity('media_player.apple_tv')!.supports(MediaFeature.volumeStep));
+      await home.volumeStep('media_player.apple_tv', false);
+      expect(ha.calls.last['service'], 'volume_down');
+      await _until(() => (home.entity('media_player.apple_tv')!.volume ?? 1) < 0.5);
+    });
+
+    test('Bluetooth shortcut: wakes it, opens Settings at its top, then the recorded way', () async {
+      await connect();
+      // Settings was left deep inside (tvOS opens it there again).
+      ha.tvSettingsDepth = 2;
+      expect(home.entity('media_player.apple_tv')!.state, 'standby');
+      expect((await home.openTvBluetooth('media_player.apple_tv')).outcome, OpOutcome.failed, reason: 'no way recorded yet');
+      const way = ['down', 'down', 'select', 'down', 'select'];
+      home.saveTvBluetoothPath('media_player.apple_tv', way);
+      expect(home.tvBluetoothPath('media_player.apple_tv'), way);
+      ha.remoteKeys.clear();
+      final r = await home.openTvBluetooth('media_player.apple_tv');
+      expect(r.ok, isTrue, reason: r.message);
+      expect(r.message, contains('steps to Bluetooth were sent'));
+      // Back, back (still in Settings), back (Settings closed); then the
+      // top of the list; then the recorded way.
+      await _until(() => ha.remoteKeys.length >= 3 + 8 + way.length);
+      expect(ha.remoteKeys, ['menu', 'menu', 'menu', ...List.filled(8, 'up'), ...way]);
+      final launches = [for (final c in ha.calls) if (c['service'] == 'play_media') (c['service_data']! as Map)['media_content_id']];
+      expect(launches, ['com.apple.TVSettings', 'com.apple.TVSettings']);
+      expect(ha.calls.any((c) => c['service'] == 'turn_on' && (c['target']! as Map)['entity_id'] == 'media_player.apple_tv'), isTrue);
+      expect(HomeService.inTvSettings(home.entity('media_player.apple_tv')!), isTrue);
+    });
+
+    test('a recorded way with other keys is not used', () {
+      shared.set('appletv.bluetooth.media_player.apple_tv', '["down", "home"]');
+      expect(home.tvBluetoothPath('media_player.apple_tv'), isEmpty);
+      home.saveTvBluetoothPath('media_player.apple_tv', const ['down', 'suspend']);
+      expect(shared.get('appletv.bluetooth.media_player.apple_tv'), '["down", "home"]', reason: 'refused, unchanged');
     });
   });
 

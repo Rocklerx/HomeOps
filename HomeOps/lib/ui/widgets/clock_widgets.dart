@@ -1,20 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/companion/companion_engine.dart' show CalendarEvent;
-import '../../state/providers.dart';
-import '../neon/neon.dart';
+import '../../core/formatters.dart';
 import '../screens/night_clock.dart';
 
 /// Small clock and calendar for the "Today" card, in the style of Apple's
-/// Clock and Calendar widgets: a clock face with a ticking second hand, and
-/// the weekday in red over the date. Tapping the clock opens the night
-/// clock; tapping the calendar shows the month (and your events, when Google
-/// Calendar is connected).
+/// Clock and Calendar widgets: a clock face with a sweeping second hand,
+/// and the weekday in red over the date. Tapping the clock opens the night
+/// clock; tapping the calendar opens the Calendar page (1.5.0).
 
 /// Apple's clock widget face.
 class AnalogClockFace extends StatefulWidget {
@@ -26,52 +23,62 @@ class AnalogClockFace extends StatefulWidget {
   State<AnalogClockFace> createState() => _AnalogClockFaceState();
 }
 
-class _AnalogClockFaceState extends State<AnalogClockFace> {
-  Timer? _timer;
-  DateTime _now = DateTime.now();
+class _AnalogClockFaceState extends State<AnalogClockFace> with SingleTickerProviderStateMixin {
+  // The second hand sweeps smoothly (1.5.0, owner: "smooth movement rather
+  // than tick tick"): the face repaints on every frame, through the painter's
+  // repaint notifier (no rebuilds). The ticker stops by itself while the page
+  // is not on screen (TickerMode). With "reduce motion" it ticks once a
+  // second.
+  late final ValueNotifier<DateTime> _now = ValueNotifier(DateTime.now());
+  late final Ticker _ticker = createTicker(_onTick);
+  Timer? _second;
+  int _lastMinute = -1;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Ticks only while the page is on screen.
-    if (TickerMode.valuesOf(context).enabled) {
-      _start();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduce) {
+      if (_ticker.isActive) _ticker.stop();
+      _second ??= Timer.periodic(const Duration(seconds: 1), (_) => _set(DateTime.now()));
     } else {
-      _timer?.cancel();
-      _timer = null;
+      _second?.cancel();
+      _second = null;
+      if (!_ticker.isActive) _ticker.start();
     }
   }
 
-  void _start() {
-    if (_timer != null) return;
-    _now = DateTime.now();
-    _timer = Timer(Duration(milliseconds: 1000 - _now.millisecond), () {
-      _tick();
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    });
-  }
+  void _onTick(Duration _) => _set(DateTime.now());
 
-  void _tick() {
-    if (mounted) setState(() => _now = DateTime.now());
+  void _set(DateTime t) {
+    _now.value = t;
+    // The screen-reader label changes once a minute.
+    if (t.minute != _lastMinute && mounted) {
+      _lastMinute = t.minute;
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _second?.cancel();
+    _ticker.dispose();
+    _now.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final smooth = !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     return Semantics(
       button: widget.onTap != null,
-      label: 'Clock, ${DateFormat.Hm().format(_now)}',
+      label: 'Clock, ${Fmt.clock(_now.value)}',
       excludeSemantics: true,
       child: GestureDetector(
         onTap: widget.onTap,
         child: RepaintBoundary(
-          child: CustomPaint(size: Size.square(widget.size), painter: _ClockPainter(_now, dark)),
+          child: CustomPaint(size: Size.square(widget.size), painter: _ClockPainter(_now, dark, smooth: smooth)),
         ),
       ),
     );
@@ -79,9 +86,11 @@ class _AnalogClockFaceState extends State<AnalogClockFace> {
 }
 
 class _ClockPainter extends CustomPainter {
-  _ClockPainter(this.t, this.dark);
-  final DateTime t;
+  _ClockPainter(this.now, this.dark, {this.smooth = true}) : super(repaint: now);
+  final ValueNotifier<DateTime> now;
   final bool dark;
+  final bool smooth;
+  DateTime get t => now.value;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -117,7 +126,7 @@ class _ClockPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round);
     }
 
-    final sec = t.second;
+    final sec = smooth ? t.second + t.millisecond / 1000 : t.second.toDouble();
     final min = t.minute + sec / 60;
     final hour = (t.hour % 12) + min / 60;
     hand(hour / 12, 0.5, r * 0.09, ink);
@@ -129,7 +138,7 @@ class _ClockPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ClockPainter old) => old.t.second != t.second || old.t.minute != t.minute || old.dark != dark;
+  bool shouldRepaint(_ClockPainter old) => old.now != now || old.dark != dark || old.smooth != smooth;
 }
 
 /// Apple's calendar widget: weekday in red, the date below.
@@ -171,66 +180,3 @@ class CalendarTile extends StatelessWidget {
 void openNightClock(BuildContext context) =>
     Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const NightClockScreen()));
 
-/// The month, with your events for the day you tap (when Google Calendar is
-/// connected).
-Future<void> showMonthSheet(BuildContext context, WidgetRef ref) {
-  final google = ref.read(servicesProvider).google;
-  final now = DateTime.now();
-  var day = DateTime(now.year, now.month, now.day);
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final events = [
-          for (final e in google.events())
-            if (_sameDay(e.start, day) || (e.end != null && e.start.isBefore(day) && e.end!.isAfter(day))) e,
-        ]..sort((a, b) => a.start.compareTo(b.start));
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              CalendarDatePicker(
-                initialDate: day,
-                firstDate: DateTime(now.year - 1),
-                lastDate: DateTime(now.year + 2, 12, 31),
-                currentDate: now,
-                onDateChanged: (d) => setState(() => day = d),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(DateFormat('EEEE d MMMM').format(day), style: Neon.heading(ctx, size: 15)),
-                  const SizedBox(height: 6),
-                  if (!google.calendarConnected)
-                    Text('Connect Google Calendar (Settings → Accounts) to see your events here.', style: Neon.muted(ctx, size: 13))
-                  else if (events.isEmpty)
-                    Text('No events', style: Neon.muted(ctx, size: 13))
-                  else
-                    for (final e in events) _EventLine(e),
-                ]),
-              ),
-            ]),
-          ),
-        );
-      },
-    ),
-  );
-}
-
-bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
-
-class _EventLine extends StatelessWidget {
-  const _EventLine(this.e);
-  final CalendarEvent e;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 56, child: Text(e.allDay ? 'All day' : DateFormat.Hm().format(e.start), style: Neon.muted(context, size: 13))),
-          Expanded(child: Text(e.title.isEmpty ? '(no title)' : e.title, style: const TextStyle(fontSize: 13.5))),
-        ]),
-      );
-}

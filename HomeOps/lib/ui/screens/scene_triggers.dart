@@ -7,6 +7,7 @@ import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../../core/formatters.dart';
 
 /// When a scene runs (1.4.0, owner: "need a easy way to customize scenes
 /// (time, or any other ways to trigger it)"): at a time or at sunrise /
@@ -34,7 +35,7 @@ String sceneTriggerWhen(ReminderRule r) {
   final sun = r.paramText('sun', '');
   String at;
   if (sun.isEmpty) {
-    at = 'At ${r.times.join(', ')}';
+    at = 'At ${r.times.map(Fmt.clockText).join(', ')}';
   } else {
     final o = r.param('offset', 0);
     at = o == 0 ? 'At $sun' : '${o.abs()} min ${o < 0 ? 'before' : 'after'} $sun';
@@ -99,7 +100,7 @@ Future<void> editSceneTrigger(BuildContext context, WidgetRef ref, Scene scene, 
           final t = await showTimePicker(
             context: ctx,
             initialTime: TimeOfDay(hour: int.parse(time.substring(0, 2)), minute: int.parse(time.substring(3, 5))),
-            builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: child!),
+            builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: Fmt.use24h), child: child!),
           );
           if (t != null) setState(() => time = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
         }
@@ -125,7 +126,7 @@ Future<void> editSceneTrigger(BuildContext context, WidgetRef ref, Scene scene, 
                 ),
                 const SizedBox(height: 12),
                 if (sun.isEmpty)
-                  OutlinedButton.icon(onPressed: pickTime, icon: const Icon(Icons.access_time), label: Text('At $time', style: const TextStyle(fontSize: 16)))
+                  OutlinedButton.icon(onPressed: pickTime, icon: const Icon(Icons.access_time), label: Text('At ${Fmt.clockText(time)}', style: const TextStyle(fontSize: 16)))
                 else ...[
                   Text(offsetText, style: Neon.heading(ctx, size: 14)),
                   Slider(value: offset.toDouble(), min: -120, max: 120, divisions: 48, label: offsetText, onChanged: (v) => setState(() => offset = v.round())),

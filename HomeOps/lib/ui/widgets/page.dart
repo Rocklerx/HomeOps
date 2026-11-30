@@ -45,7 +45,7 @@ class PageScaffold extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         leading: leading,
-        titleSpacing: Navigator.of(context).canPop() ? 0 : 20,
+        titleSpacing: Navigator.of(context).canPop() || leading != null ? 0 : 20,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

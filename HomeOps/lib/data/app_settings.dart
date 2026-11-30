@@ -42,6 +42,7 @@ class AppSettings {
     this.notifyHere = 'auto',
     this.todayCard = true,
     this.clockWidgets = true,
+    this.use24h = false,
   });
 
   /// Colour mode of the whole app (`Phosphor` name in ui/neon/neon.dart):
@@ -73,6 +74,10 @@ class AppSettings {
 
   /// Small clock and calendar (as Apple's widgets) in the "Today" card.
   final bool clockWidgets;
+
+  /// Times on a 24-hour clock; off = 12-hour ("9:41 PM", the default since
+  /// 1.5.0).
+  final bool use24h;
 
   final AppThemeMode themeMode;
 
@@ -135,9 +140,11 @@ class AppSettings {
     String? notifyHere,
     bool? todayCard,
     bool? clockWidgets,
+    bool? use24h,
   }) =>
       AppSettings(
         clockWidgets: clockWidgets ?? this.clockWidgets,
+        use24h: use24h ?? this.use24h,
         phosphor: phosphor ?? this.phosphor,
         launcherHidden: launcherHidden ?? this.launcherHidden,
         medicationCard: medicationCard ?? this.medicationCard,
@@ -215,6 +222,7 @@ class AppSettings {
       notifyHere: const {'auto', 'on', 'off'}.contains(m['notifyHere']) ? m['notifyHere']! : d.notifyHere,
       todayCard: (m['todayCard'] ?? '${d.todayCard}') == 'true',
       clockWidgets: (m['clockWidgets'] ?? '${d.clockWidgets}') == 'true',
+      use24h: (m['use24h'] ?? '${d.use24h}') == 'true',
     );
   }
 
@@ -258,6 +266,7 @@ class AppSettings {
         'notifyHere': notifyHere,
         'todayCard': '$todayCard',
         'clockWidgets': '$clockWidgets',
+        'use24h': '$use24h',
       };
 
   static AppSettings load(SettingsRepository repo) => AppSettings.fromMap(repo.all());

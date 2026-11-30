@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_log.dart';
+import '../core/formatters.dart';
 import '../data/app_settings.dart';
 import '../data/backup_repository.dart';
 import '../data/database.dart';
@@ -37,12 +38,14 @@ import 'docker/docker_service.dart';
 import 'files/sftp_service.dart';
 import 'files/transfer_manager.dart';
 import 'google/google_data.dart';
+import 'health/health_service.dart';
 import 'home/ha_client.dart';
 import 'home/home_service.dart';
 import 'home/scene_runner.dart';
 import 'media/media_service.dart';
 import 'monitoring/disk_meters.dart';
 import 'monitoring/monitor_service.dart';
+import 'storage/drive_service.dart';
 import 'sync/google_auth.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_service.dart';
@@ -76,6 +79,7 @@ class AppServices {
         medications = MedicationRepository(db),
         backupRepo = BackupRepository(db) {
     settings = ValueNotifier(AppSettings.load(settingsRepo));
+    Fmt.use24h = settings.value.use24h;
     weather = WeatherService(db: db, repo: weatherRepo, client: weatherClient);
     shared = SharedSettings(db);
     homeRepo = HomeRepository(db, shared);
@@ -115,6 +119,7 @@ class AppServices {
       onSample: _onSample,
     );
     docker = DockerService(connections: connections, inventory: inventory, snapshots: snapshots, activity: activity);
+    drives = DriveService(connections: connections, docker: docker, activity: activity);
     wol = WolService(
       connections: connections,
       servers: servers,
@@ -162,10 +167,23 @@ class AppServices {
             config: oauth,
             secrets: secrets,
             client: googleClient,
-            openBrowser: (u) => launchUrl(u, mode: LaunchMode.externalApplication),
-            onWaiting: (waiting) => waiting
-                ? media.launcher.hold('signin', headline: 'HomeOps is waiting for Google', text: 'Finish the sign-in in the browser, then come back.')
-                : media.launcher.release('signin'),
+            // iPhone (1.5.0): the sign-in page opens in Safari inside HomeOps
+            // (SFSafariViewController, which Google allows), so HomeOps stays
+            // in front and its one-time 127.0.0.1 answer can arrive; iOS
+            // pauses apps in the background, which broke it in Safari itself.
+            openBrowser: (u) => launchUrl(u, mode: Platform.isIOS ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication),
+            onWaiting: (waiting) async {
+              if (waiting) {
+                await media.launcher.hold('signin', headline: 'HomeOps is waiting for Google', text: 'Finish the sign-in in the browser, then come back.');
+                return;
+              }
+              await media.launcher.release('signin');
+              if (Platform.isIOS) {
+                try {
+                  await closeInAppWebView();
+                } catch (_) {}
+              }
+            },
           );
     sync = SyncService(
       db: db,
@@ -176,6 +194,7 @@ class AppServices {
       deviceName: _deviceName,
     );
     google = GoogleDataService(db: db, settings: settingsRepo, auth: googleAuth, client: googleClient);
+    health = HealthService(shared: shared, settings: settingsRepo, meds: medications);
   }
 
   /// Google sign-in client of this build (null: sync not available).
@@ -214,6 +233,7 @@ class AppServices {
     services.weather.start();
     unawaited(services.sync.start());
     unawaited(services.google.start());
+    unawaited(services.health.start());
     services.home.start();
     final notifier = LocalMessageNotifier(onAction: (key, action) => unawaited(services.companion.answer(key, action)));
     await notifier.init();
@@ -268,6 +288,12 @@ class AppServices {
   late final ConnectionManager connections;
   late final MonitorService monitor;
   late final DockerService docker;
+
+  /// Mounting external drives as the server's /etc/fstab says (1.5.0).
+  late final DriveService drives;
+
+  /// Apple Health on the iPhone: sleep and Medications, read only (1.5.0).
+  late final HealthService health;
   late final WolService wol;
   late final SystemdService systemd;
   late final SftpService files;
@@ -355,6 +381,7 @@ class AppServices {
   void updateSettings(AppSettings s) {
     final ringBefore = ringsHere;
     s.save(settingsRepo);
+    Fmt.use24h = s.use24h;
     settings.value = s;
     if (ringsHere != ringBefore) unawaited(BackgroundCheck.update(ringsHere: ringsHere));
   }
@@ -493,6 +520,7 @@ class AppServices {
     wol.dispose();
     weather.dispose();
     google.dispose();
+    health.dispose();
     companion.dispose();
     connections.dispose();
     docker.dispose();

@@ -71,22 +71,41 @@ abstract final class Fmt {
     return dateTime(time);
   }
 
-  static final DateFormat _dateTime = DateFormat('yyyy-MM-dd HH:mm:ss');
-  static final DateFormat _dateTimeShort = DateFormat('yyyy-MM-dd HH:mm');
-  static final DateFormat _time = DateFormat('HH:mm:ss');
-  static final DateFormat _hm = DateFormat('HH:mm');
-  static final DateFormat _dayHm = DateFormat('MMM d HH:mm');
+  /// Times are shown on a 12-hour clock ("9:41 PM", the owner's choice in
+  /// 1.5.0) unless the 24-hour setting is on (set from the settings at start
+  /// and on every change). Stored times stay "HH:mm".
+  static bool use24h = false;
+
+  static String get _clockPattern => use24h ? 'HH:mm' : 'h:mm a';
+  static String get _clockSecondsPattern => use24h ? 'HH:mm:ss' : 'h:mm:ss a';
 
   static String dateTime(DateTime? t) =>
-      t == null ? unknown : _dateTime.format(t.toLocal());
+      t == null ? unknown : DateFormat('yyyy-MM-dd $_clockSecondsPattern').format(t.toLocal());
   static String dateTimeShort(DateTime? t) =>
-      t == null ? unknown : _dateTimeShort.format(t.toLocal());
+      t == null ? unknown : DateFormat('yyyy-MM-dd $_clockPattern').format(t.toLocal());
   static String time(DateTime? t) =>
-      t == null ? unknown : _time.format(t.toLocal());
+      t == null ? unknown : DateFormat(_clockSecondsPattern).format(t.toLocal());
   static String hourMinute(DateTime? t) =>
-      t == null ? unknown : _hm.format(t.toLocal());
+      t == null ? unknown : DateFormat(_clockPattern).format(t.toLocal());
   static String dayHourMinute(DateTime? t) =>
-      t == null ? unknown : _dayHm.format(t.toLocal());
+      t == null ? unknown : DateFormat('MMM d $_clockPattern').format(t.toLocal());
+
+  /// "9:41 PM" (or "21:41").
+  static String clock(DateTime? t) => hourMinute(t);
+
+  /// A date pattern followed by the clock: `dateClock('EEE d MMM,', t)` ->
+  /// "Mon 30 Nov, 9:41 PM".
+  static String dateClock(String datePattern, DateTime t) => DateFormat('$datePattern $_clockPattern').format(t.toLocal());
+
+  /// A stored "HH:mm" shown on the clock in use ("21:30" -> "9:30 PM");
+  /// anything else is returned unchanged.
+  static String clockText(String hhmm) {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(hhmm.trim());
+    if (m == null) return hhmm;
+    final h = int.parse(m[1]!), min = int.parse(m[2]!);
+    if (h > 23 || min > 59) return hhmm;
+    return clock(DateTime(2000, 1, 1, h, min));
+  }
 
   static String celsius(num? value) {
     if (value == null || value.isNaN) return unknown;

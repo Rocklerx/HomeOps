@@ -108,6 +108,8 @@ class GlassLook {
       // Only right behind a tab bar's icons and labels the page is softened
       // a little (owner, 1.4.0: on fully clear glass they were hard to
       // read); this fades out as the slider adds frost.
+      // 1.5.0: softer and lighter (owner: 1.4.0's was "pixelated and much
+      // more blurred" than he liked).
       final clear = (1 - t * 2).clamp(0.0, 1.0);
       return GlassLook(
         tintAlpha: (dark ? 0.08 : 0.14) + t * (dark ? 0.62 : 0.58),
@@ -115,8 +117,8 @@ class GlassLook {
         refraction: true,
         saturation: 1.55 - 0.35 * t,
         solid: false,
-        labelBlur: 2.0 * clear,
-        labelTone: (dark ? -0.10 : 0.12) * clear,
+        labelBlur: 1.2 * clear,
+        labelTone: (dark ? -0.06 : 0.07) * clear,
       );
     }
     return GlassLook(
@@ -162,6 +164,7 @@ class GlassSurface extends StatelessWidget {
     this.live = true,
     this.shadow = true,
     this.tabs = 0,
+    this.legible = false,
   });
 
   final Widget child;
@@ -175,6 +178,10 @@ class GlassSurface extends StatelessWidget {
   /// For a tab bar: the number of equally wide tabs (icon above label,
   /// centred), whose backgrounds get [GlassLook.labelBlur]. 0 = not a tab bar.
   final int tabs;
+
+  /// The same softening behind the whole content (a bar with one line of
+  /// text, like the start page's status line).
+  final bool legible;
 
   @override
   Widget build(BuildContext context) {
@@ -202,9 +209,10 @@ class GlassSurface extends StatelessWidget {
           borderRadius: borderRadius,
           blur: look.blur,
           saturation: look.saturation,
-          tabs: tabs,
-          labelBlur: tabs > 0 ? look.labelBlur : 0,
-          labelTone: tabs > 0 ? look.labelTone : 0,
+          tabs: legible ? 1 : tabs,
+          labelFull: legible,
+          labelBlur: tabs > 0 || legible ? look.labelBlur : 0,
+          labelTone: tabs > 0 || legible ? look.labelTone : 0,
           child: body,
         );
       } else {
@@ -238,6 +246,7 @@ class _RefractingGlass extends SingleChildRenderObjectWidget {
     required this.blur,
     required this.saturation,
     this.tabs = 0,
+    this.labelFull = false,
     this.labelBlur = 0,
     this.labelTone = 0,
     super.child,
@@ -246,6 +255,7 @@ class _RefractingGlass extends SingleChildRenderObjectWidget {
   final double blur;
   final double saturation;
   final int tabs;
+  final bool labelFull;
   final double labelBlur;
   final double labelTone;
 
@@ -257,6 +267,7 @@ class _RefractingGlass extends SingleChildRenderObjectWidget {
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       )
         .._tabs = tabs
+        .._labelFull = labelFull
         .._labelBlur = labelBlur
         .._labelTone = labelTone;
 
@@ -267,7 +278,7 @@ class _RefractingGlass extends SingleChildRenderObjectWidget {
       ..blur = blur
       ..saturation = saturation
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context)
-      ..labels(tabs, labelBlur, labelTone);
+      ..labels(tabs, labelBlur, labelTone, full: labelFull);
   }
 }
 
@@ -279,11 +290,13 @@ class _RenderRefractingGlass extends RenderProxyBox {
         _dpr = devicePixelRatio;
 
   int _tabs = 0;
+  bool _labelFull = false;
   double _labelBlur = 0;
   double _labelTone = 0;
-  void labels(int tabs, double blur, double tone) {
-    if (tabs == _tabs && blur == _labelBlur && tone == _labelTone) return;
+  void labels(int tabs, double blur, double tone, {bool full = false}) {
+    if (tabs == _tabs && blur == _labelBlur && tone == _labelTone && full == _labelFull) return;
     _tabs = tabs;
+    _labelFull = full;
     _labelBlur = blur;
     _labelTone = tone;
     markNeedsPaint();
@@ -332,7 +345,7 @@ class _RenderRefractingGlass extends RenderProxyBox {
     final band = math.min(22.0, math.min(size.width, size.height) * 0.42);
     const amount = 16.0;
     final key = '${origin.dx.round()}|${origin.dy.round()}|${size.width}|${size.height}|$radius|$_blur|$_saturation|$_dpr'
-        '|$_tabs|$_labelBlur|$_labelTone';
+        '|$_tabs|$_labelFull|$_labelBlur|$_labelTone';
     if (key == _key && _filter != null) return _filter!;
     final s = LiquidGlass._program!.fragmentShader();
     var i = 0;
@@ -355,8 +368,14 @@ class _RenderRefractingGlass extends RenderProxyBox {
     final slot = tabs > 0 ? size.width / tabs : 0.0;
     const feather = 8.0;
     f(tabs.toDouble()); // uTabs
-    f((slot / 2 - feather - 1).clamp(10.0, 30.0) * _dpr); // uLabel
-    f(math.min(19.0, size.height / 2 - 4) * _dpr);
+    if (_labelFull) {
+      // The whole content area, with the soft edge inside the glass.
+      f(math.max(10.0, size.width / 2 - feather - 4) * _dpr); // uLabel
+      f(math.max(4.0, size.height / 2 - feather / 2 - 3) * _dpr);
+    } else {
+      f((slot / 2 - feather - 1).clamp(10.0, 30.0) * _dpr); // uLabel
+      f(math.min(19.0, size.height / 2 - 4) * _dpr);
+    }
     f(feather * _dpr); // uFeather
     f(tabs > 0 ? _labelBlur * _dpr : 0); // uLegible
     f(tabs > 0 ? _labelTone : 0); // uTone
@@ -401,8 +420,8 @@ class _RenderRefractingGlass extends RenderProxyBox {
 /// Only the refraction (no tint, sheen or rim), for the render test;
 /// optionally with the tab bar's label blur.
 @visibleForTesting
-Widget refractionOnlyForTesting({required BorderRadius borderRadius, required Widget child, int tabs = 0, double labelBlur = 0, double labelTone = 0}) =>
-    _RefractingGlass(borderRadius: borderRadius, blur: 0, saturation: 1, tabs: tabs, labelBlur: labelBlur, labelTone: labelTone, child: child);
+Widget refractionOnlyForTesting({required BorderRadius borderRadius, required Widget child, int tabs = 0, bool labelFull = false, double labelBlur = 0, double labelTone = 0}) =>
+    _RefractingGlass(borderRadius: borderRadius, blur: 0, saturation: 1, tabs: tabs, labelFull: labelFull, labelBlur: labelBlur, labelTone: labelTone, child: child);
 
 /// Soft shadow around (never under) a glass panel, so the glass stays clear.
 class _GlassShadowPainter extends CustomPainter {

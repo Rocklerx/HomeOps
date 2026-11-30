@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,9 +10,13 @@ import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../shell/app_shell.dart';
 import '../widgets/clock_widgets.dart';
+import 'calendar_screen.dart' show openCalendar;
 import 'home_screen.dart';
+import 'medication_screen.dart' show MedicineRow;
+import 'sleep_screen.dart' show SleepRow;
 import 'scene_sheet.dart';
 import 'weather_screen.dart';
+import '../../core/formatters.dart';
 
 /// "Good morning" for [hour].
 String greetingFor(int hour) {
@@ -34,6 +36,8 @@ class TodayCard extends ConsumerWidget {
     ref.watch(liveTickProvider);
     final services = ref.watch(servicesProvider);
     final clock = ref.watch(settingsProvider.select((s) => s.clockWidgets));
+    // 1.5.0: the medicine log is a row of this card (smaller than its own card).
+    final medicines = ref.watch(settingsProvider.select((s) => s.medicationCard));
     final now = DateTime.now();
     // With the clock and calendar (1.4.0) the date is in the calendar, so the
     // card is hardly taller than before.
@@ -41,7 +45,7 @@ class TodayCard extends ConsumerWidget {
         ? Row(children: [
             AnalogClockFace(onTap: () => openNightClock(context)),
             const SizedBox(width: 8),
-            CalendarTile(date: now, onTap: () => unawaited(showMonthSheet(context, ref))),
+            CalendarTile(date: now, onTap: () => openCalendar(context)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -125,7 +129,7 @@ class TodayCard extends ConsumerWidget {
                             child: Text(
                               [
                                 if (waiting.isNotEmpty) '${waiting.length} reminder${waiting.length == 1 ? '' : 's'} waiting',
-                                if (next != null) 'Next: ${next.title} ${DateFormat.Hm().format(next.dueAt)}',
+                                if (next != null) 'Next: ${next.title} ${Fmt.clock(next.dueAt)}',
                               ].join(' · '),
                               style: Neon.muted(context, size: 13),
                               maxLines: 2,
@@ -138,6 +142,9 @@ class TodayCard extends ConsumerWidget {
                   );
                 },
               ),
+              if (medicines) const Padding(padding: EdgeInsets.only(top: 6), child: MedicineRow()),
+              // 1.5.0: last night from Apple Health (when the iPhone records it).
+              const SleepRow(),
               const _TodayExtras(),
             ],
           ),
@@ -165,7 +172,7 @@ class _TodayExtras extends ConsumerWidget {
       if (g.calendarConnected)
         next == null
             ? 'No upcoming events'
-            : 'Next: ${next.start.day == now.day ? DateFormat.Hm().format(next.start) : DateFormat('EEE HH:mm').format(next.start)} ${next.title}',
+            : 'Next: ${next.start.day == now.day ? Fmt.clock(next.start) : Fmt.dateClock('EEE', next.start)} ${next.title}',
       if (g.tasksConnected) due == 0 ? 'No tasks due today' : '$due task${due == 1 ? '' : 's'} due today',
     ];
     final home = services.home;
@@ -175,13 +182,17 @@ class _TodayExtras extends ConsumerWidget {
         final tv = home.status.value.connected ? home.visibleDevices(kind: DeviceKind.appletv).firstOrNull : null;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (parts.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(children: [
-                const Icon(Icons.event_note_outlined, size: 18, color: Neon.cyan),
-                const SizedBox(width: 8),
-                Expanded(child: Text(parts.join(' · '), style: Neon.muted(context, size: 13), maxLines: 2, overflow: TextOverflow.ellipsis)),
-              ]),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: g.calendarConnected ? () => openCalendar(context) : null,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(children: [
+                  const Icon(Icons.event_note_outlined, size: 18, color: Neon.cyan),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(parts.join(' · '), style: Neon.muted(context, size: 13), maxLines: 2, overflow: TextOverflow.ellipsis)),
+                ]),
+              ),
             ),
           if (hasScenes) const Padding(padding: EdgeInsets.only(top: 10), child: SceneButtons(compact: true)),
           if (tv != null) Padding(padding: const EdgeInsets.only(top: 8), child: AppleTvCard(device: tv, compact: true)),

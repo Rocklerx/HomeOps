@@ -6,16 +6,34 @@ import 'package:intl/intl.dart';
 import '../../data/medication_repository.dart';
 import '../weather/weather.dart';
 import 'companion_models.dart';
+import '../../core/formatters.dart';
 
-/// A calendar event (Google Calendar, read only).
+/// A calendar event (Google Calendar, primary calendar).
 @immutable
 class CalendarEvent {
-  const CalendarEvent({required this.id, required this.title, required this.start, this.end, this.allDay = false});
+  const CalendarEvent({required this.id, required this.title, required this.start, this.end, this.allDay = false, this.location = '', this.description = '', this.recurring = false});
   final String id;
   final String title;
   final DateTime start;
+
+  /// For all-day events the day after the last day (as Google keeps it).
   final DateTime? end;
   final bool allDay;
+  final String location;
+  final String description;
+
+  /// One occurrence of a repeating event: a change applies to this one only.
+  final bool recurring;
+
+  /// Whether the event takes place (partly) on the local [day].
+  bool onDay(DateTime day) {
+    final from = DateTime(day.year, day.month, day.day);
+    final to = DateTime(day.year, day.month, day.day + 1);
+    final e = end ?? start;
+    if (!start.isBefore(to)) return false;
+    // An event that ends exactly at midnight does not reach into that day.
+    return e.isAfter(from) || (!e.isAfter(start) && !start.isBefore(from));
+  }
 }
 
 /// An open task (Google Tasks, read only).
@@ -194,7 +212,7 @@ class CompanionDecision {
 abstract final class CompanionEngine {
   static final _day = DateFormat('yyyyMMdd');
   static final _hm = DateFormat('HHmm');
-  static final _clock = DateFormat.Hm();
+  static DateFormat get _clock => DateFormat(Fmt.use24h ? 'HH:mm' : 'h:mm a');
 
   /// Time-based messages due between [from] and [to] (for the system
   /// notifications planned ahead and the "Upcoming" list).
@@ -412,7 +430,7 @@ abstract final class CompanionEngine {
           for (final d in c.drives) {
             final base = '${d.serverId}:${d.mount}:${_day.format(now)}';
             if (!d.connected) {
-              want(PlannedMessage(key: 'disk:nc:$base', rule: r, dueAt: now, until: now.add(const Duration(hours: 20)), title: '${d.label} is not connected', body: '${d.label} on ${d.serverName} (${d.mount}) is not mounted.', action: {'server': d.serverId}));
+              want(PlannedMessage(key: 'disk:nc:$base', rule: r, dueAt: now, until: now.add(const Duration(hours: 20)), title: '${d.label} is not connected', body: '${d.label} on ${d.serverName} (${d.mount}) is not mounted.', action: {'server': d.serverId, 'mount': d.mount}));
             } else if ((d.percent ?? 0) >= full) {
               want(PlannedMessage(key: 'disk:full:$base', rule: r, dueAt: now, until: now.add(const Duration(hours: 20)), title: '${d.label} is ${d.percent!.round()} % full', body: '${d.label} on ${d.serverName} (${d.mount}).', action: {'server': d.serverId}));
             }

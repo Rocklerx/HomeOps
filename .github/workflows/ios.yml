@@ -1,7 +1,9 @@
 # Builds the HomeOps iPhone app on a GitHub-hosted Mac (free for public
 # repositories) WITHOUT code signing. The result is an unsigned .ipa; sign
 # and install it with your own free Apple ID, for example with Sideloadly
-# (see HomeOps/releases/INSTALL.md, "iPhone").
+# (see HomeOps/releases/INSTALL.md, "iPhone"). Since 1.5.0 a second file,
+# "-health-test.ipa", carries the Apple Health permission in an ad-hoc
+# signature (experimental; for tools that keep an app's permissions).
 #
 # Runs when the app's code changes on main, or by hand: Actions tab ->
 # "iPhone app (unsigned)" -> Run workflow.
@@ -57,16 +59,32 @@ jobs:
         run: flutter pub get
 
       - name: Build (no code signing)
-        # No Google sign-in settings are passed: they are not stored on
-        # GitHub, so Google Drive sync is off in this build.
-        run: flutter build ios --release --no-codesign
+        # 1.5.0: the Google sign-in settings (the same "installed app"
+        # client as in the Windows and Android builds) come from encrypted
+        # repository secrets, so Google Drive sync and Calendar work on the
+        # iPhone too. Without the secrets (forks) the build has no Google
+        # sign-in. The values never appear in the log or the repository.
+        env:
+          HOMEOPS_GOOGLE_CLIENT_ID: ${{ secrets.HOMEOPS_GOOGLE_CLIENT_ID }}
+          HOMEOPS_GOOGLE_CLIENT_SECRET: ${{ secrets.HOMEOPS_GOOGLE_CLIENT_SECRET }}
+        run: |
+          python3 -c 'import json, os; json.dump({k: os.environ[k] for k in ("HOMEOPS_GOOGLE_CLIENT_ID", "HOMEOPS_GOOGLE_CLIENT_SECRET") if os.environ.get(k)}, open(os.path.join(os.environ["RUNNER_TEMP"], "google-defines.json"), "w"))'
+          flutter build ios --release --no-codesign --dart-define-from-file="$RUNNER_TEMP/google-defines.json"
+          rm -f "$RUNNER_TEMP/google-defines.json"
 
-      - name: Make the unsigned IPA
+      - name: Make the IPAs
+        # 1) unsigned, as before. 2) "health-test": the same app with an
+        # ad-hoc signature that carries the Apple Health permission, for
+        # sideloading tools that keep an app's permissions (experimental).
         run: |
           version="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
           rm -rf dist && mkdir -p dist/Payload
           cp -R build/ios/iphoneos/Runner.app dist/Payload/
-          (cd dist && zip -qry "HomeOps-iOS-${version}-unsigned.ipa" Payload && rm -rf Payload)
+          (cd dist && zip -qry "HomeOps-iOS-${version}-unsigned.ipa" Payload)
+          find dist/Payload/Runner.app/Frameworks -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - --timestamp=none {} \;
+          codesign --force --sign - --timestamp=none --entitlements ios/Health.entitlements dist/Payload/Runner.app
+          codesign -d --entitlements - dist/Payload/Runner.app
+          (cd dist && zip -qry "HomeOps-iOS-${version}-health-test.ipa" Payload && rm -rf Payload)
           ls -l dist
           shasum -a 256 dist/*.ipa | tee dist/SHA256SUM.txt
 

@@ -207,19 +207,49 @@ class _ServerLine extends StatelessWidget {
       ConnectionStatus.hostKeyChanged => (Neon.danger, 'host key changed'),
       ConnectionStatus.authFailed => (Neon.danger, 'login refused'),
     };
-    final detail = online && m != null
+    final temp = m?.cpuTemperature;
+    final measured = online && m != null;
+    final detail = measured
         ? [
             'CPU ${Fmt.percent(m.cpuPercent)}',
             'RAM ${Fmt.percent(m.memPercent)}',
             if (m.maxDiskPercent != null) 'disk ${Fmt.percent(m.maxDiskPercent)}',
+            if (temp != null) Fmt.celsius(temp),
           ].join(' · ')
         : [word, if (!online && info.lastSuccess != null) 'last seen ${Fmt.relative(info.lastSuccess)}'].join(' · ');
     final shell = ShellController.maybeOf(context);
+    final name = Row(children: [
+      // Status in words too, not only by colour.
+      Icon(online ? Icons.circle : Icons.circle_outlined, size: 10, color: dot),
+      const SizedBox(width: 8),
+      Flexible(child: Text(server.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      if (!measured) ...[
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            detail,
+            style: theme.textTheme.bodySmall?.copyWith(color: online ? theme.colorScheme.onSurfaceVariant : dot, fontFeatures: tabularFigures),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ]);
+    // 1.5.0: small LED meters instead of bare numbers (the owner: "a little
+    // bit more graphical"); the numbers stay next to them.
+    final meters = !measured
+        ? null
+        : [
+            _MiniMeter(label: 'CPU', value: m.cpuPercent == null ? null : m.cpuPercent! / 100, text: Fmt.percent(m.cpuPercent)),
+            _MiniMeter(label: 'RAM', value: m.memPercent == null ? null : m.memPercent! / 100, text: Fmt.percent(m.memPercent)),
+            _MiniMeter(label: 'DISK', value: m.maxDiskPercent == null ? null : m.maxDiskPercent! / 100, text: Fmt.percent(m.maxDiskPercent)),
+            _MiniMeter(label: 'TEMP', value: temp == null ? null : temp / 100, text: temp == null ? 'n/a' : '${temp.round()}°'),
+          ];
     // One button per server for screen readers (not merged into the card).
     return Semantics(
       container: true,
       button: true,
-      label: '${server.name}, $word${online && m != null ? ', $detail' : ''}',
+      label: '${server.name}, $word${measured ? ', $detail' : ''}',
       excludeSemantics: true,
       onTap: shell == null ? null : () => shell.openServer(server.id),
       child: InkWell(
@@ -227,23 +257,49 @@ class _ServerLine extends StatelessWidget {
         onTap: shell == null ? null : () => shell.openServer(server.id),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Row(children: [
-            // Status in words too, not only by colour.
-            Icon(online ? Icons.circle : Icons.circle_outlined, size: 10, color: dot),
-            const SizedBox(width: 8),
-            SizedBox(width: 110, child: Text(server.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                detail,
-                style: theme.textTheme.bodySmall?.copyWith(color: online ? theme.colorScheme.onSurfaceVariant : dot, fontFeatures: tabularFigures),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ]),
+          child: meters == null
+              ? name
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  name,
+                  const SizedBox(height: 4),
+                  LayoutBuilder(builder: (context, c) {
+                    // Four in a row when there is room, else two rows of two.
+                    if (c.maxWidth >= 520) {
+                      return Row(children: [
+                        for (var i = 0; i < meters.length; i++) ...[if (i > 0) const SizedBox(width: 12), Expanded(child: meters[i])],
+                      ]);
+                    }
+                    return Column(children: [
+                      Row(children: [Expanded(child: meters[0]), const SizedBox(width: 12), Expanded(child: meters[1])]),
+                      const SizedBox(height: 3),
+                      Row(children: [Expanded(child: meters[2]), const SizedBox(width: 12), Expanded(child: meters[3])]),
+                    ]);
+                  }),
+                ]),
         ),
       ),
     );
+  }
+}
+
+/// One small LED strip with its label and value (green -> yellow -> red);
+/// dark segments and "n/a" when not measured.
+class _MiniMeter extends StatelessWidget {
+  const _MiniMeter({required this.label, required this.value, required this.text});
+  final String label;
+  final double? value;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(children: [
+      SizedBox(width: 34, child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: muted))),
+      Expanded(child: LedMeter(value: value, colors: Neon.heat, segments: 10, thickness: 10)),
+      SizedBox(
+        width: 40,
+        child: Text(text, textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5, fontFeatures: tabularFigures, color: value == null ? muted : null)),
+      ),
+    ]);
   }
 }

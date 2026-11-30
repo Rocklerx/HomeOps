@@ -3,106 +3,100 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/medication_repository.dart';
+import '../../services/companion/companion_models.dart' show ReminderRule, RuleKind;
 import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
+import '../../core/formatters.dart';
 
 const _medColor = Neon.disk;
 
-/// Start-page card: tap a medicine to log that it was taken this morning or
-/// tonight, tap again to undo. Only a record: no reminders, no advice.
-class MedicationCard extends ConsumerWidget {
-  const MedicationCard({super.key});
+IconData slotIcon(DoseSlot s) => s == DoseSlot.morning ? Icons.wb_sunny_outlined : Icons.nights_stay_outlined;
+
+void _openHistory(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MedicationHistoryScreen()));
+void _openManage(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MedicationManageScreen()));
+
+/// The medicine log in one row (1.5.0: small, and part of the "Today" card):
+/// a chip for each of today's doses, morning first. Tap one to log it now,
+/// tap again to undo. The calendar button opens the history, where earlier
+/// days can be filled in or changed. Only a record: no advice.
+class MedicineRow extends ConsumerWidget {
+  const MedicineRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final meds = (ref.watch(medicationsProvider).value ?? const <Medication>[]).where((m) => m.active).toList();
     ref.watch(medicationLogTickProvider);
     final repo = ref.read(servicesProvider).medications;
-    final now = DateTime.now();
-    final today = MedicationRepository.dayOf(now);
+    final today = MedicationRepository.dayOf(DateTime.now());
     final taken = repo.day(today);
-    final total = [for (final m in meds) ...m.slots].length;
-    final done = taken.values.where((e) => meds.any((m) => m.id == e.medicationId && m.slots.contains(e.slot))).length;
+    if (meds.isEmpty) {
+      return Row(children: [
+        const Icon(Icons.medication_outlined, size: 18, color: _medColor),
+        const SizedBox(width: 8),
+        Expanded(child: Text('Medicine log: keep a record of the medicines you take.', style: Neon.muted(context, size: 13))),
+        TextButton(onPressed: () => _openManage(context), child: const Text('Add')),
+      ]);
+    }
+    final doses = [
+      for (final slot in DoseSlot.values)
+        for (final m in meds)
+          if (m.slots.contains(slot)) (m, slot),
+    ];
+    final done = doses.where((d) => taken.containsKey(DoseEntry.entryId(d.$1.id, today, d.$2))).length;
+    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      Tooltip(message: 'Medicine log', child: Icon(Icons.medication_outlined, size: 18, color: done == doses.length ? _medColor : Neon.load)),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final (m, slot) in doses)
+            _DoseChip(
+              medication: m,
+              slot: slot,
+              entry: taken[DoseEntry.entryId(m.id, today, slot)],
+              onTap: () {
+                if (taken.containsKey(DoseEntry.entryId(m.id, today, slot))) {
+                  repo.unlogDose(m.id, slot, today);
+                } else {
+                  repo.logDose(m.id, slot);
+                }
+              },
+            ),
+        ]),
+      ),
+      const SizedBox(width: 4),
+      Text('$done/${doses.length}', style: Neon.muted(context, size: 12)),
+      IconButton(
+        tooltip: 'Medicine history',
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.calendar_month_outlined, size: 18),
+        onPressed: () => _openHistory(context),
+      ),
+    ]);
+  }
+}
 
-    void openHistory() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MedicationHistoryScreen()));
-    void openManage() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MedicationManageScreen()));
+/// The medicine log as a card of its own: only when the "Today" card is
+/// turned off (otherwise it is part of it).
+class MedicationCard extends ConsumerWidget {
+  const MedicationCard({super.key});
 
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     return NeonCard(
-      title: 'Medicine log',
-      icon: Icons.medication_outlined,
       color: _medColor,
       tint: 0.05,
-      titleSize: 15,
-      value: total == 0 ? null : '$done / $total',
-      actions: [
-        IconButton(tooltip: 'History', icon: const Icon(Icons.calendar_month_outlined, size: 20), onPressed: openHistory),
-        IconButton(tooltip: 'Medicines', icon: const Icon(Icons.edit_note, size: 22), onPressed: openManage),
-      ],
-      subtitle: DateFormat('EEEE d MMMM').format(now),
-      child: meds.isEmpty
-          ? Row(
-              children: [
-                Expanded(
-                  child: Text('Keep a record of the medicines you take in the morning and at night.', style: Neon.muted(context)),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(onPressed: openManage, icon: const Icon(Icons.add, size: 18), label: const Text('Add')),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final slot in DoseSlot.values)
-                  if (meds.any((m) => m.slots.contains(slot)))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(slot == DoseSlot.morning ? Icons.wb_sunny_outlined : Icons.nights_stay_outlined, size: 16, color: Neon.load),
-                              const SizedBox(width: 5),
-                              Flexible(child: Text(slot.label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          SizedBox(
-                            width: double.infinity,
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final m in meds.where((m) => m.slots.contains(slot)))
-                                  _DoseChip(
-                                    medication: m,
-                                    entry: taken[DoseEntry.entryId(m.id, today, slot)],
-                                    onTap: () {
-                                      if (taken.containsKey(DoseEntry.entryId(m.id, today, slot))) {
-                                        repo.unlogDose(m.id, slot, today);
-                                      } else {
-                                        repo.logDose(m.id, slot);
-                                      }
-                                    },
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-              ],
-            ),
+      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      child: const MedicineRow(),
     );
   }
 }
 
 class _DoseChip extends StatelessWidget {
-  const _DoseChip({required this.medication, required this.entry, required this.onTap});
+  const _DoseChip({required this.medication, required this.slot, required this.entry, required this.onTap});
   final Medication medication;
+  final DoseSlot slot;
   final DoseEntry? entry;
   final VoidCallback onTap;
 
@@ -110,44 +104,141 @@ class _DoseChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final done = entry != null;
     final c = done ? _medColor : Theme.of(context).colorScheme.onSurfaceVariant;
+    final what = '${medication.title}, ${slot.label.toLowerCase()}';
     // Its own semantics node: screen readers (and UI tests) see one button per
     // dose instead of the whole card as a single button.
     return Semantics(
       container: true,
       excludeSemantics: true,
       button: true,
-      label: '${medication.title}, ${done ? 'taken at ${DateFormat.Hm().format(entry!.takenAt)}' : 'not logged yet'}',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            color: done ? _medColor.withValues(alpha: 0.16) : Colors.transparent,
-            border: Border.all(color: c.withValues(alpha: done ? 0.9 : 0.45)),
-            boxShadow: done ? [BoxShadow(color: _medColor.withValues(alpha: 0.35), blurRadius: 8)] : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, size: 16, color: c),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  medication.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: done ? null : c),
+      label: '$what, ${done ? 'taken at ${Fmt.clock(entry!.takenAt)}' : 'not logged yet'}',
+      child: Tooltip(
+        message: done ? '$what: taken at ${Fmt.clock(entry!.takenAt)}. Tap to undo.' : '$what: tap when taken',
+        excludeFromSemantics: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: done ? _medColor.withValues(alpha: 0.16) : Colors.transparent,
+              border: Border.all(color: c.withValues(alpha: done ? 0.9 : 0.45)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(done ? Icons.check_circle : slotIcon(slot), size: 14, color: done ? _medColor : Neon.load),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    medication.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: done ? null : c),
+                  ),
                 ),
-              ),
-              if (done) ...[
-                const SizedBox(width: 6),
-                Text(DateFormat.Hm().format(entry!.takenAt), style: Neon.muted(context, size: 11.5)),
+                if (done) ...[
+                  const SizedBox(width: 4),
+                  Text(Fmt.clock(entry!.takenAt), style: Neon.muted(context, size: 11)),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The usual time of a dose: the medicine reminder's time for that slot,
+/// else 9:00 AM / 9:00 PM.
+DateTime usualDoseTime(List<ReminderRule> rules, DoseSlot slot, DateTime day) {
+  final r = rules.where((r) => r.kind == RuleKind.medicine && r.paramText('slot', 'morning') == slot.name && r.times.isNotEmpty).firstOrNull;
+  final t = (r?.times.first ?? (slot == DoseSlot.morning ? '09:00' : '21:00')).split(':');
+  return DateTime(day.year, day.month, day.day, int.tryParse(t.first) ?? 9, int.tryParse(t.length > 1 ? t[1] : '0') ?? 0);
+}
+
+/// Fill in or change one day of the log (1.5.0): tick what was taken, and
+/// set the time it was taken.
+Future<void> showDoseDayEditor(BuildContext context, DateTime day) => showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _DoseDayEditor(day: DateTime(day.year, day.month, day.day)),
+    );
+
+class _DoseDayEditor extends ConsumerWidget {
+  const _DoseDayEditor({required this.day});
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final services = ref.read(servicesProvider);
+    final all = ref.watch(medicationsProvider).value ?? const <Medication>[];
+    ref.watch(medicationLogTickProvider);
+    final repo = services.medications;
+    final id = MedicationRepository.dayOf(day);
+    final taken = repo.day(id);
+    final now = DateTime.now();
+    final isToday = MedicationRepository.dayOf(now) == id;
+    // Paused medicines only where that day has a dose of them.
+    final meds = [for (final m in all) if (m.active || taken.values.any((e) => e.medicationId == m.id)) m];
+
+    Future<void> setTime(Medication m, DoseSlot slot, DoseEntry e) async {
+      final t = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(e.takenAt),
+        builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: Fmt.use24h), child: child!),
+      );
+      if (t == null) return;
+      repo.logDose(m.id, slot, at: DateTime(day.year, day.month, day.day, t.hour, t.minute), day: id);
+    }
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(isToday ? 'Today' : DateFormat('EEEE d MMMM y').format(day), style: Neon.heading(context, size: 17)),
+          Text('Tick what was taken. Tap a time to change it.', style: Neon.muted(context, size: 12.5)),
+          const SizedBox(height: 8),
+          if (meds.isEmpty) Text('No medicines yet.', style: Neon.muted(context)),
+          for (final slot in DoseSlot.values)
+            if (meds.any((m) => m.slots.contains(slot) || taken.containsKey(DoseEntry.entryId(m.id, id, slot)))) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 2),
+                child: Row(children: [
+                  Icon(slotIcon(slot), size: 16, color: Neon.load),
+                  const SizedBox(width: 6),
+                  Text(slot.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+              ),
+              for (final m in meds.where((m) => m.slots.contains(slot) || taken.containsKey(DoseEntry.entryId(m.id, id, slot))))
+                Builder(builder: (context) {
+                  final e = taken[DoseEntry.entryId(m.id, id, slot)];
+                  return Row(children: [
+                    Checkbox(
+                      value: e != null,
+                      onChanged: (v) {
+                        if (v == true) {
+                          repo.logDose(m.id, slot, at: isToday ? now : usualDoseTime(services.companionRepo.rules(), slot, day), day: id);
+                        } else {
+                          repo.unlogDose(m.id, slot, id);
+                        }
+                      },
+                    ),
+                    Expanded(child: Text(m.title, semanticsLabel: '${m.title}, ${slot.label.toLowerCase()}')),
+                    if (e != null)
+                      TextButton(
+                        onPressed: () => setTime(m, slot, e),
+                        child: Text(Fmt.clock(e.takenAt), semanticsLabel: 'Taken at ${Fmt.clock(e.takenAt)}, change'),
+                      ),
+                  ]);
+                }),
+            ],
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done'))),
+        ]),
       ),
     );
   }
@@ -187,7 +278,25 @@ class MedicationHistoryScreen extends ConsumerWidget {
     return PageScaffold(
       scrollUnderBar: true,
       title: 'Medicine history',
-      subtitle: 'Last 30 days',
+      subtitle: 'Last 30 days · tap a day to fill it in or change it',
+      actions: [
+        if (meds.isNotEmpty)
+          TextButton.icon(
+            onPressed: () async {
+              final d = await showDatePicker(
+                context: context,
+                initialDate: DateTime(now.year, now.month, now.day - 1),
+                firstDate: DateTime(now.year - 2, now.month, now.day),
+                lastDate: now,
+                helpText: 'Which day?',
+              );
+              if (d != null && context.mounted) await showDoseDayEditor(context, d);
+            },
+            icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+            label: const Text('Another day'),
+          ),
+        IconButton(tooltip: 'Medicines', icon: const Icon(Icons.edit_note), onPressed: () => _openManage(context)),
+      ],
       body: ListView(
         padding: pagePadding(context),
         children: [
@@ -226,31 +335,36 @@ class MedicationHistoryScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final d in days)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 96,
-                            child: Text(DateFormat('EEE d MMM').format(d), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-                          ),
-                          Expanded(
-                            child: Wrap(
-                              spacing: 10,
-                              runSpacing: 4,
-                              children: [
-                                for (final s in DoseSlot.values)
-                                  for (final m in meds.where((m) => m.slots.contains(s)))
-                                    _HistoryMark(
-                                      text: '${s.label} · ${m.name}',
-                                      entry: entries[DoseEntry.entryId(m.id, MedicationRepository.dayOf(d), s)],
-                                      known: byId.containsKey(m.id),
-                                    ),
-                              ],
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => showDoseDayEditor(context, d),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 96,
+                              child: Text(DateFormat('EEE d MMM').format(d), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
                             ),
-                          ),
-                        ],
+                            Expanded(
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 4,
+                                children: [
+                                  for (final s in DoseSlot.values)
+                                    for (final m in meds.where((m) => m.slots.contains(s)))
+                                      _HistoryMark(
+                                        text: '${s.label} · ${m.name}',
+                                        entry: entries[DoseEntry.entryId(m.id, MedicationRepository.dayOf(d), s)],
+                                        known: byId.containsKey(m.id),
+                                      ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.edit_outlined, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -278,7 +392,7 @@ class _HistoryMark extends StatelessWidget {
         Icon(done ? Icons.check_circle : Icons.remove_circle_outline, size: 14, color: done ? _medColor : Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: 4),
         Text(
-          done ? '$text ${DateFormat.Hm().format(entry!.takenAt)}' : '$text: not logged',
+          done ? '$text ${Fmt.clock(entry!.takenAt)}' : '$text: not logged',
           style: TextStyle(fontSize: 12, color: done ? null : Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],

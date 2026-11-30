@@ -245,6 +245,16 @@ class CompanionService {
     _refreshOpen();
   }
 
+  /// Undo after a message was swiped away (1.5.0): [before] comes back as
+  /// it was. It is stamped now, so the other devices take it back too; an
+  /// important one rings again at its next repeat.
+  Future<void> restore(AppMessage before) async {
+    if (repo.message(before.id) == null) return; // purged meanwhile
+    repo.upsertMessage(before.copyWith(state: before.state));
+    _planHash = null;
+    await run();
+  }
+
   void dispose() {
     _timer?.cancel();
     _debounce?.cancel();

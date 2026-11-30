@@ -101,10 +101,11 @@ void main() {
     test('clear glass softens the page a little behind tab labels only, fading out with frost', () {
       final clear = GlassLook.forTint(0, dark: true, reduce: false, refractionAvailable: true);
       expect(clear.blur, 0, reason: 'the bar itself stays clear');
-      expect(clear.labelBlur, 2.0);
-      expect(clear.labelTone, closeTo(-0.10, 1e-9), reason: 'a slight darkening behind light labels');
+      // 1.5.0: softer and lighter than 1.4.0's 2 px / 10 %.
+      expect(clear.labelBlur, 1.2);
+      expect(clear.labelTone, closeTo(-0.06, 1e-9), reason: 'a slight darkening behind light labels');
       expect(GlassLook.forTint(0, dark: false, reduce: false, refractionAvailable: true).labelTone, greaterThan(0), reason: 'lighter behind dark labels');
-      expect(GlassLook.forTint(0.25, dark: true, reduce: false, refractionAvailable: true).labelBlur, closeTo(1.0, 1e-9));
+      expect(GlassLook.forTint(0.25, dark: true, reduce: false, refractionAvailable: true).labelBlur, closeTo(0.6, 1e-9));
       expect(GlassLook.forTint(0.5, dark: true, reduce: false, refractionAvailable: true).labelBlur, 0);
       expect(GlassLook.forTint(0, dark: true, reduce: true, refractionAvailable: true).labelBlur, 0);
       // Without refraction the whole bar is blurred already.
