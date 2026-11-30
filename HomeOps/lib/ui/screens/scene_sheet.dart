@@ -272,6 +272,22 @@ class SceneButtons extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scenes = (ref.watch(scenesProvider).value ?? const <Scene>[]).where((s) => s.enabled).toList();
     if (scenes.isEmpty) return const SizedBox.shrink();
+    // In "Today": one row that scrolls sideways (1.4.0, calmer start page).
+    if (compact) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (var i = 0; i < scenes.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            ActionChip(
+              avatar: Icon(sceneIcon(scenes[i].icon), size: 16, color: sceneColor(scenes[i].icon)),
+              label: Text(scenes[i].name),
+              onPressed: () => runScene(context, ref, scenes[i]),
+            ),
+          ],
+        ]),
+      );
+    }
     return Wrap(
       spacing: 8,
       runSpacing: 8,

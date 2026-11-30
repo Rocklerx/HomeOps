@@ -1,20 +1,123 @@
-# HomeOps 1.3.1 (build 7)
+# HomeOps 1.4.0 (build 8)
 
 Released 30 November 2026. Install it over any earlier version (1.0.x to
-1.3.0); your servers, history, stored credentials, medicines, smart-home
-devices and sync settings are kept.
+1.3.1); your servers, history, stored credentials, medicines, smart-home
+devices, scenes and sync settings are kept.
 
 HomeOps manages your Linux homelab servers directly over SSH and SFTP, on the
-LAN or through Tailscale. There is no HomeOps server, and nothing is
-installed on your servers. 1.3.1 is your feedback on 1.3.0 (29 November);
-everything new in 1.3.0 is described further down.
+LAN or through Tailscale, and your smart home through your own Home
+Assistant. There is no HomeOps server, and nothing is installed on your
+servers. 1.4.0 is the list you left before going to sleep on 30 November;
+1.3.1 and 1.3.0 are described further down.
+
+Downloads, the website and the source code are now on GitHub:
+**https://github.com/Rocklerx/HomeOps** (releases) and
+**https://rocklerx.github.io/HomeOps/** (website, with the install steps).
+For the first time there is an **iPhone** version (unsigned; you sign it
+with your own free Apple ID, see `INSTALL.md`).
 
 Some features need a one-time setup with your accounts (Google Calendar and
 Tasks, Home Assistant on C1, Smart Life, Alexa, the Apple TV, backups):
 step by step in `SETUP_1.3.md`, and for the smart home click by click in
 `CONNECT_HOME_DEVICES.md`. Everything else works right after updating.
 
-## New in 1.3.1
+## New in 1.4.0
+
+### Readable tab bar on clear glass
+
+- With the glass at **Clear**, the page behind each icon and label of the
+  phone's tab bar is now softened a little (a small blur with a soft edge,
+  and a slight darkening; lightening in the light theme). Between the
+  labels the glass stays fully clear, so the bar still shows exactly what
+  passes behind it.
+- The softening fades out as you move the slider towards **Tinted** (where
+  the whole bar is frosted anyway), and is not used with **Reduce
+  transparency**.
+
+### Apple TV on / off
+
+- The Apple TV card on the Home page (and the Apple TV buttons in "Today")
+  has a **power button**: green when the Apple TV reports it is on, grey
+  when it is asleep. HomeOps asks Home Assistant to wake it or put it to
+  sleep; if the Apple TV does not report its new state, HomeOps also tries
+  the remote's wake / sleep command. It says **"Asleep (the Apple TV
+  confirmed)"** only when the Apple TV reported it, otherwise "Sent; the
+  Apple TV did not report that it is asleep".
+- Scenes can switch the Apple TV on or off too (step "Switch devices on or
+  off" → Apple TV).
+
+### More colours for the bulb, and your own
+
+- The bulb's sheet (the ⚙ button on its tile) now has **Whites** from
+  candle light to cool daylight (only those your bulb can show), twelve
+  **Colours**, and **My colours**: tap **+**, pick a colour or a white, and
+  it is saved for all your devices. Touch and hold one of your colours to
+  remove it.
+- Scene steps for lights offer the same whites, colours and your own
+  colours, plus **Other colour…**.
+
+### A calmer start page, with a clock and a calendar
+
+- **Clock and calendar** in the style of Apple's widgets, inside the
+  "Today" card where the date used to be, so they take hardly any space.
+  The clock has a ticking second hand; tap it for the night clock. Tap the
+  calendar for the month (and your events of the day you tap, when Google
+  Calendar is connected). Turn them off in **Settings → Display → Start
+  page**.
+- The servers' meters moved to the **Servers** page (see below). The start
+  page shows a short **Servers** summary instead: one line per server
+  (online or offline, CPU, memory, fullest disk), containers and failed
+  services. Tap a server to open it, or the card to open the Servers page
+  with the meters.
+- **"All clear"** no longer takes a card: the status line already says so.
+  The card appears when something needs attention.
+- The quick actions (wake, terminal, files, containers, discover) are one
+  row that scrolls sideways; "Refresh all" is the button at the top.
+
+### The meters on the Servers page
+
+- **Servers** now opens with the meters: the totals of all servers (CPU,
+  memory and disk LEDs, network, containers, services), then a card per
+  server with its meters and graph, and its menu (connect, wake, terminal,
+  files, edit, ...).
+- The compact list is one tap away (the list button at the top).
+
+### Scene times: run a scene at a time, or at sunrise / sunset
+
+- Each scene has **When it runs**: add a time, or **sunrise** / **sunset**
+  (with up to 2 hours before or after), on every day, weekdays, weekends or
+  the days you pick.
+- At that time HomeOps **reminds you** with a Run button (as Good morning
+  and Good night do), or, if you turn on **Run it by itself**, runs the
+  scene and shows what it did, with Undo. A scene that asks first (Good
+  night, Away) always asks. HomeOps must be open on one of your devices for
+  a scene to run by itself.
+- Sunrise and sunset come from your main weather place, so they move with
+  the seasons.
+- Scene times are synced and also appear in **Messages → Rules**. The old
+  "Good morning" (07:30) and "Good night" (22:30) messages are scene times
+  of those scenes, so you can now change them in the scene too.
+- The message rules themselves stay as they were; the scene times are the
+  simple way for scenes.
+
+### APK name with the version
+
+- The Android file is now `HomeOps-Android-1.4.0.apk`, like the Windows
+  files.
+
+### iPhone, GitHub and the website
+
+- The code is on GitHub (public, as you asked):
+  https://github.com/Rocklerx/HomeOps. Every change to the app makes GitHub
+  build the iPhone app on a Mac, for free.
+- **iPhone:** `HomeOps-iOS-1.4.0-unsigned.ipa`. Install it with Sideloadly
+  and your free Apple ID (steps in `INSTALL.md` and on the website). On
+  iPhone, reminders show inside the app (they do not ring), and Google Drive
+  sync is not in this build.
+- **Website:** https://rocklerx.github.io/HomeOps/ (features, downloads,
+  install steps for Windows, Android and iPhone, privacy).
+
+## New in 1.3.1 
 
 ### Settings in tabs
 
@@ -210,13 +313,15 @@ step by step in `SETUP_1.3.md`, and for the smart home click by click in
 
 | File | Platform |
 |---|---|
-| `HomeOps-Windows-1.3.1-Setup.exe` | Windows 10 (1809) / 11, x64. Per-user installer, no administrator rights needed |
-| `HomeOps-Windows-1.3.1-portable.zip` | Windows 10 / 11, x64. Unzip and run `HomeOps.exe` |
-| `HomeOps-Android.apk` | Android 7.0 and newer phones and tablets (ARM: arm64-v8a, armeabi-v7a) |
+| `HomeOps-Windows-1.4.0-Setup.exe` | Windows 10 (1809) / 11, x64. Per-user installer, no administrator rights needed |
+| `HomeOps-Windows-1.4.0-portable.zip` | Windows 10 / 11, x64. Unzip and run `HomeOps.exe` |
+| `HomeOps-Android-1.4.0.apk` | Android 7.0 and newer phones and tablets (ARM: arm64-v8a, armeabi-v7a) |
+| `HomeOps-iOS-1.4.0-unsigned.ipa` | iPhone, iOS 15 or newer. Unsigned: sign and install it with your own Apple ID (Sideloadly) |
 | `SETUP_1.3.md` | One-time setup: Google Calendar/Tasks, Home Assistant, Smart Life, Echo, Apple TV, backups |
+| `CONNECT_HOME_DEVICES.md` | Click-by-click guide for the smart home |
 | `homeassistant-docker-compose.yml` | Home Assistant for C1 (used in `SETUP_1.3.md`) |
-| iOS | Not included: building requires a Mac with Xcode |
 
+All of them are also on https://github.com/Rocklerx/HomeOps/releases.
 Checksums are in `SHA256SUMS.txt`, installation steps in `INSTALL.md`.
 
 ## Testing
@@ -279,7 +384,16 @@ which uses the browser), so it runs on Amazon Fire tablets.
 
 - The Windows files are not code-signed, so SmartScreen warns before the
   first start ("More info → Run anyway").
-- No iOS build (needs a Mac and Xcode).
+- iPhone: the IPA is unsigned. With a free Apple ID it must be signed again
+  every 7 days (Sideloadly), and installing needs a PC or Mac with iTunes
+  and iCloud. On iPhone, reminders do not ring (they show in the app), there
+  is no background check, no Google Drive sync in the GitHub build, and no
+  mDNS discovery (add servers by address or through Tailscale). It has been
+  built, but not tested on an iPhone.
+- Scenes that "run by itself" at their time run only on a device where
+  HomeOps is open at that moment (within 10 minutes of the time); otherwise
+  the reminder with its Run button waits in Messages. Sunrise / sunset
+  times need a weather place.
 - Phone notifications: Android may deliver a planned reminder a few minutes
   late in deep sleep (HomeOps does not ask for the "exact alarm"
   permission). MIUI and OnePlus stop background work unless HomeOps is
@@ -288,9 +402,11 @@ which uses the browser), so it runs on Amazon Fire tablets.
   open; the closed phone checks only the weather and Calendar/Tasks.
 - Home Assistant: the Alexa Devices integration uses Amazon's non-public
   interface (Amazon can change it); since Home Assistant 2026.11 Echos can
-  look unavailable for a moment every few minutes (Amazon's rate limit). Home
-  Assistant cannot tell whether a sleeping Apple TV is on. HomeMate devices
-  must be moved to Smart Life to be read.
+  look unavailable for a moment every few minutes (Amazon's rate limit).
+  Apple TV on/off works when Home Assistant has paired it for power control
+  (the Companion pairing during setup); an Apple TV that does not report its
+  power state shows as "not confirmed", never as off. HomeMate devices must
+  be moved to Smart Life to be read.
 - Google Calendar: only the primary calendar. Sign-in every 7 days while the
   Google project is in testing mode.
 - Privileged actions run as `sudo -- sh -c '…'`, so they need normal full
@@ -303,7 +419,7 @@ which uses the browser), so it runs on Amazon Fire tablets.
 
 ## Android signing certificate
 
-`HomeOps-Android.apk` is signed (APK Signature Scheme v2) with:
+`HomeOps-Android-1.4.0.apk` is signed (APK Signature Scheme v2) with:
 
 ```
 CN=HomeOps, O=HomeOps (RSA 4096)

@@ -14,7 +14,7 @@ Status per requirement of the HomeOps specification.
 | Windows installer | Done | `releases/HomeOps-Windows-1.3.1-Setup.exe` (1.3.1): built and packaged. Not test-installed: since 29 Nov the owner's own HomeOps is installed and in use on the development PC, and the test would replace it and delete its data. 1.3.0's installer was test-installed, started and uninstalled cleanly on 28 Nov |
 | Windows executable (portable) | Done | `releases/HomeOps-Windows-1.3.1-portable.zip`; built. Not started on the development PC (it would open the owner's data and contact his servers); covered by the automated tests |
 | Android APK | Done | `releases/HomeOps-Android.apk` (1.3.1, ARM only): signed with the release key and verified (versionCode 7, no x86_64 code). An x86_64 build of the same code was tested through the app's screens on the Android 11 emulator, installed over 1.3.0 (1.0.1 also on Android 9; the Android 9 emulator image no longer boots on this PC). The owner uses 1.0.x to 1.3.0 on his devices |
-| iOS IPA | Blocked | Needs a Mac with Xcode and an Apple developer account; project prepared, steps in `docs/BUILDING.md` |
+| iOS IPA | Done (unsigned), since 1.4.0 | Built by GitHub Actions on a Mac (`.github/workflows/ios.yml`): `HomeOps-iOS-1.4.0-unsigned.ipa` on the GitHub release; signed and installed by the owner with Sideloadly and a free Apple ID. Not tested on an iPhone |
 | Release folder with notes, version, SHA-256 checksums, install instructions | Done | `releases/` |
 | Development log and checklist | Done | `DEVELOPMENT_LOG.md`, this file |
 
@@ -122,7 +122,23 @@ Status per requirement of the HomeOps specification.
 | 2. Slide along the phone tab bar; open the item where the finger is lifted (also after touch and hold) | Done | Glass drop follows the finger, a tick per item, opens on release; tap unchanged. Widget tests; emulator: slide Overview → Servers and hold + slide Overview → Home |
 | 3. "Reduce transparency" was still see-through; Clear showed a still reflection instead of what is behind the bar | Fixed | Solid colour when reduced; the shader's OpenGL ES flip (wrong since Flutter 3.47) is only used where still needed; Clear has no blur. Impeller pixel test for a bar at the bottom; emulator (OpenGL ES) measurement: bar changes with the page (8.7 vs 10.7), reduced bar does not (0) |
 | 4. Step-by-step procedure to connect the home devices | Done | `CONNECT_HOME_DEVICES.md` (Home Assistant on C1, Smart Life, Echos, Apple TV, checks, fixes); `SETUP_1.3.md` corrected (Tuya user code) |
-| 5. Free iPhone app through GitHub | Explained | GitHub Actions builds an unsigned iOS app on a free macOS runner; Sideloadly signs and installs it with a free Apple ID (renew every 7 days). Not set up yet: needs the owner's decision (repository, PC with iTunes) |
+| 5. Free iPhone app through GitHub | Done in 1.4.0 | Public repository Rocklerx/HomeOps; GitHub Actions builds the unsigned IPA on a free macOS runner; Sideloadly signs and installs it with a free Apple ID (renew every 7 days) |
+
+## Added in 1.4.0 (owner's list, 30 Nov 2026)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| 1. Fully clear glass: icons and labels hard to read; a small, unnoticeable Gaussian blur only behind them | Done | Soft-edged 2 px blur (+10 % darker, lighter in the light theme) behind each tab's icon and label, inside the glass shader; fades out towards Tinted. Impeller pixel tests (blurred behind a label, sharp between tabs); emulator screenshots |
+| 2. Apple TV on/off button | Done, needs the owner's Home Assistant | Power button on the Apple TV card and in "Today"; media_player turn_on/turn_off, then the remote's wakeup/suspend; "confirmed" only by the reported state. Tests against the stand-in; emulator |
+| 3. More bulb colours, or a way to add colours | Done | Whites within the bulb's range, 12 colours, My colours (picker, synced, hold to remove); also in scene steps. Tests; emulator |
+| 4. Declutter the start page a little (keep what is needed) | Done | Servers summary instead of the meters and server grid; "All clear" card only when something needs attention; quick actions in one row; nothing removed (the meters moved to Servers) |
+| 5. Apple-style clock and calendar on the start page without taking space | Done | Small analog clock (ticking, tap = night clock) and calendar (tap = month and events) inside the "Today" card where the date was; switch in Settings → Display → Start page |
+| 6. Server meters on the Servers page; on the start page only a summary that opens the Servers page | Done | Servers page: all-servers meters + a meter card per server with its menu; list as a toggle. Start page: one line per server, tap = that server, card = Servers page |
+| 7. Easy scene triggers (time or other ways) | Done | "When it runs": time or sunrise / sunset ± minutes, days, remind (Run button) or run by itself (never for scenes that ask first; HomeOps must be open on a device) |
+| 7b. Message customisation is overwhelming: make it easy if possible, or leave it | Left as it is | The scene times are the simple way for scenes; the message rules were not changed (owner: "or leave it be") |
+| 8. Version in the APK name | Done | `HomeOps-Android-1.4.0.apk` |
+| 9. The website | Done | https://rocklerx.github.io/HomeOps/ (GitHub Pages, plain HTML/CSS, no trackers); anonymous fetch checked |
+| 10. Public GitHub repository, and the iPhone app | Done | https://github.com/Rocklerx/HomeOps; iPhone IPA built by GitHub Actions; release v1.4.0 with all files. Not tested on an iPhone |
 
 ## Terminal
 

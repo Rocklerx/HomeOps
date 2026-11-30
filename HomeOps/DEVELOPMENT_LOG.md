@@ -144,10 +144,49 @@ log and the neon screens.
   owner's own HomeOps and data are there now); it is covered by the
   automated tests and by the build itself.
 
+## 7b. Version 1.4.0 (30 November 2026)
+
+- The owner's list from the night of 30 November:
+  - Clear glass: a small soft-edged blur (and 10-12 % tone shift) of the
+    page behind each tab's icon and label only, inside the refraction
+    shader (5 x 5 Gaussian taps, 6 more uniforms); it fades out towards
+    Tinted. Pixel tests with Impeller: blurred behind a label, sharp between
+    tabs and outside the bar.
+  - Apple TV on/off: `media_player.turn_on` / `turn_off` (Home Assistant
+    passes them to pyatv's power control), then the remote's `wakeup` /
+    `suspend` if no new state was reported; confirmed only by the reported
+    state. Home Assistant's FAQ still says on/off only changes Home
+    Assistant's state; its current code (media_player.py) sends the power
+    command when the Apple TV is paired for it, and remote.turn_on/off only
+    connect/disconnect.
+  - Light colours: `k:<kelvin>` and `rgb:<hex>` specs next to warm / cool /
+    red, clamped to the bulb's `min/max_color_temp_kelvin`; a white on a
+    colour-only bulb is sent as the colour of that white; saved colours in
+    the synced shared setting `home.light_colors`.
+  - Start page: clock and calendar inside "Today", servers summary instead of
+    the meters and server grid, "All clear" card only when needed, quick
+    actions in one row. The meters (all servers + server cards with their
+    menu) are now the Servers page; the list is a toggle.
+  - Scene times: companion "scheduled" rules with `scene` (as the default
+    Good morning / Good night rules), plus `sun` (sunrise / sunset from the
+    main place's forecast) with `offset`, and `auto` (run by itself, never
+    for scenes that ask first; only while the app is in front, within 10
+    minutes of the time).
+  - APK named `HomeOps-Android-<version>.apk`.
+  - GitHub: public repository Rocklerx/HomeOps (the workspace-root
+    repository the owner's Kiro source control had created); iPhone IPA by
+    GitHub Actions (`.github/workflows/ios.yml`, actions pinned by commit);
+    website on GitHub Pages (`website/`, `.github/workflows/pages.yml`).
+    Private data (the project log, the 1.3 plan, user-name paths, Google
+    client files, the signing key) is kept out of git; every push runs a
+    privacy scan first.
+- No new packages, no database change (two new settings keys).
+
 ## 8. Builds
 
 - Windows: release build with the portable toolchain, packaged as a per-user
   Inno Setup installer and a portable zip.
 - Android: see the release notes for the APK build and signing details.
-- iOS: not built; requires a Mac with Xcode and an Apple developer account
-  (steps in [docs/BUILDING.md](docs/BUILDING.md)).
+- iOS (since 1.4.0): unsigned IPA built by GitHub Actions on a Mac
+  ([docs/BUILDING.md](docs/BUILDING.md)); signed and installed by the owner
+  with Sideloadly and a free Apple ID.

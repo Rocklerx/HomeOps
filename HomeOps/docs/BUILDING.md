@@ -108,6 +108,28 @@ toolchain.) The universal APK (arm64-v8a, armeabi-v7a, x86_64) is
 
 ## iOS
 
+### Without a Mac: GitHub Actions (used since 1.4.0)
+
+`.github/workflows/ios.yml` (at the repository root) builds the app on a
+GitHub-hosted Mac (`macos-26`, Xcode 26), free for public repositories. It
+runs on every push to `main` that changes the app, or by hand (Actions →
+"iPhone app (unsigned)" → Run workflow):
+
+1. checks out the repository (read-only token, no credentials kept),
+2. clones Flutter 3.50.1 (`git clone --depth 1 --branch 3.50.1`),
+3. `flutter pub get` and `flutter build ios --release --no-codesign`,
+4. zips `build/ios/iphoneos/Runner.app` into `Payload/` as
+   `HomeOps-iOS-<version>-unsigned.ipa` and uploads it as the run's
+   artifact (kept 90 days), with its SHA-256.
+
+No Google sign-in settings are passed (they are not stored on GitHub), so
+Google Drive sync is off in this build. The unsigned IPA is installed with
+Sideloadly and a free Apple ID (`releases/INSTALL.md`, "iPhone"). The
+release assets on GitHub are uploaded from the development PC; the workflow
+itself only has read access.
+
+### On a Mac
+
 An iOS build needs a Mac with the Xcode version that Flutter 3.50 supports
 (`flutter doctor` checks it), CocoaPods, and an Apple ID. It cannot be built
 on Windows.

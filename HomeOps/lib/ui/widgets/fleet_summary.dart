@@ -160,7 +160,7 @@ class ServersSummaryCard extends ConsumerWidget {
           for (final s in servers.take(maxLines)) _ServerLine(server: s, services: services),
           if (servers.length > maxLines)
             Padding(padding: const EdgeInsets.only(top: 2), child: Text('+ ${servers.length - maxLines} more', style: Neon.muted(context, size: 12.5))),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Row(children: [
             Expanded(
               child: Text(
@@ -171,8 +171,13 @@ class ServersSummaryCard extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Text('Meters', style: TextStyle(fontSize: 12.5, color: theme.colorScheme.primary, fontWeight: FontWeight.w600)),
-            Icon(Icons.chevron_right, size: 18, color: theme.colorScheme.primary),
+            // Its own button (also for screen readers): the Servers page with
+            // the meters.
+            TextButton(
+              onPressed: shell == null ? null : () => shell.select(AppSection.servers),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.only(left: 10, right: 2)),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('Meters'), Icon(Icons.chevron_right, size: 18)]),
+            ),
           ]),
         ]),
       ),
@@ -210,10 +215,13 @@ class _ServerLine extends StatelessWidget {
           ].join(' · ')
         : [word, if (!online && info.lastSuccess != null) 'last seen ${Fmt.relative(info.lastSuccess)}'].join(' · ');
     final shell = ShellController.maybeOf(context);
+    // One button per server for screen readers (not merged into the card).
     return Semantics(
+      container: true,
       button: true,
       label: '${server.name}, $word${online && m != null ? ', $detail' : ''}',
       excludeSemantics: true,
+      onTap: shell == null ? null : () => shell.openServer(server.id),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
         onTap: shell == null ? null : () => shell.openServer(server.id),

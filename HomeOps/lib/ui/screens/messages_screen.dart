@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'scene_sheet.dart';
+import 'scene_triggers.dart';
 import 'server_detail_screen.dart' show ServerTab;
 
 IconData messageIcon(RuleKind k) => switch (k) {
@@ -354,15 +355,25 @@ class MessageRulesScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           for (final r in rules)
-            Card(
-              child: ListTile(
-                leading: Icon(messageIcon(r.kind), color: r.important ? Neon.thermal : Neon.cyan),
-                title: Text(r.title),
-                subtitle: Text(ruleSummary(r)),
-                trailing: Switch(value: r.enabled, onChanged: (v) => services.companionRepo.upsertRule(r.copyWith(enabled: v))),
-                onTap: () => showRuleEditor(context, ref, r),
-              ),
-            ),
+            Builder(builder: (context) {
+              // A scene time (1.4.0) names its scene; one at sunrise / sunset
+              // is changed in the scene's own editor.
+              final sceneId = r.kind == RuleKind.scheduled ? r.paramText('scene', '') : '';
+              final scene = sceneId.isEmpty ? null : services.homeRepo.scene(sceneId);
+              final sun = r.paramText('sun', '').isNotEmpty;
+              return Card(
+                child: ListTile(
+                  leading: Icon(messageIcon(r.kind), color: r.important ? Neon.thermal : Neon.cyan),
+                  title: Text(r.title),
+                  subtitle: Text([
+                    ruleSummary(r),
+                    if (scene != null) r.paramFlag('auto', false) && !scene.confirm ? 'runs ${scene.name}' : 'offers ${scene.name}',
+                  ].join(' · ')),
+                  trailing: Switch(value: r.enabled, onChanged: (v) => services.companionRepo.upsertRule(r.copyWith(enabled: v))),
+                  onTap: () => scene != null && sun ? editSceneTrigger(context, ref, scene, r) : showRuleEditor(context, ref, r),
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -374,6 +385,7 @@ const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 String ruleSummary(ReminderRule r) {
   final days = r.days.length == 7 ? 'every day' : (r.days.toSet().containsAll([1, 2, 3, 4, 5]) && r.days.length == 5 ? 'weekdays' : r.days.map((d) => _dayNames[d - 1]).join(' '));
   final what = switch (r.kind) {
+    RuleKind.scheduled when r.paramText('sun', '').isNotEmpty => sceneTriggerWhen(r),
     RuleKind.scheduled || RuleKind.tasks => '${r.times.join(', ')} · $days',
     RuleKind.medicine => '${r.times.join(', ')} · ${r.paramText('slot', 'morning')} dose · ${r.important ? 'repeats every ${r.param('repeat', 15)} min' : 'once'}',
     RuleKind.breaks => 'every ${r.param('every', 120)} min, ${r.paramText('from', '10:00')}–${r.paramText('to', '18:00')} · $days',

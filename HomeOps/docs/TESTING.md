@@ -3,18 +3,31 @@
 ## Latest result
 
 Run on 30 November 2026 on the development PC (Windows 11, Flutter 3.50.1),
-`flutter test --concurrency=1`, version 1.3.1:
+`flutter test --concurrency=1`, version 1.4.0:
 
-**297 tests: 295 passed, 0 failed, 2 skipped.** The two skipped ones are
+**316 tests: 311 passed, 0 failed, 5 skipped.** The five skipped ones are
 the Liquid Glass pixel tests, which need the Impeller renderer; run with
-`flutter test --enable-impeller test/ui/glass_refraction_test.dart` both
+`flutter test --enable-impeller test/ui/glass_refraction_test.dart` all five
 passed. The logs are in
-[`test-reports/2026-11-29-all-tests-1.3.1.log`](test-reports/2026-11-29-all-tests-1.3.1.log)
+[`test-reports/2026-11-30-all-tests-1.4.0.log`](test-reports/2026-11-30-all-tests-1.4.0.log)
 and
-[`test-reports/2026-11-29-impeller-glass-1.3.1.log`](test-reports/2026-11-29-impeller-glass-1.3.1.log)
-(1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205,
-1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed; logs in the
-same folder).
+[`test-reports/2026-11-30-impeller-glass-1.4.0.log`](test-reports/2026-11-30-impeller-glass-1.4.0.log)
+(on the development PC; test reports are not in the public repository).
+Earlier: 1.3.1: 295 of 297 with 2 skipped, 1.3.0: 290 of 291 with 1
+skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205, 1.1.0: 173 of 173, 1.0.1:
+137 of 137, 1.0.0: 125 of 125 passed.
+
+New in 1.4.0 (the owner's list of 30 November):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Glass pixels (Impeller): on a clear tab bar the page is blurred behind each tab's label, sharp between the tabs and outside the bar; without the label blur the bar stays fully clear; the darkening behind the labels is about 10 % | `test/ui/glass_refraction_test.dart` | 3 | no |
+| Glass look: the label blur is 2 px on clear glass, half at a quarter of the slider, gone from the middle on, with Reduce transparency and without refraction; darker behind light labels, lighter behind dark ones | `test/ui/glass_test.dart` | 1 | no |
+| Apple TV power against the stand-in Home Assistant: off and on confirmed by the reported state, the remote's suspend command when turn_off does not reach it, honest "did not report" when nothing answers, already asleep = nothing sent, unreachable reported; a scene step puts it to sleep | `test/services/home_test.dart` | 7 | no |
+| Light colours: whites clamped to the bulb's range, colours only to colour bulbs, a white as a colour on colour-only bulbs, names and hex values, hue/saturation round trip, your own colours saved once (synced setting) and removed, a custom colour reaches the bulb | `test/services/home_test.dart` | 5 | no |
+| Apple TV power button and the bulb sheet (whites, colours, My colours, the colour picker) on the Home page against the stand-in | `test/ui/home_ui_test.dart` | 1 | no |
+| Scene times: sunset minus 15 minutes from the forecast, "run by itself" carried in the message, nothing without a weather place, no time moved to another day, Good night still only offers its scene; the scene editor's sentences ("15 min before sunset, weekdays") | `test/services/companion_test.dart`, `test/ui/home_ui_test.dart` | 2 | no |
+| Start page: a servers summary instead of the meters, no "All clear" card; its "Meters" opens the Servers page with the meters, and the list is one tap away | `test/ui/neon_test.dart` | 1 (updated) | no |
 
 New in 1.3.1 (the owner's feedback on 1.3.0):
 

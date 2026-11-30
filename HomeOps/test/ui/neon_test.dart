@@ -137,6 +137,9 @@ void main() {
     // meters moved there); no "All clear" card while nothing is wrong.
     expect(find.text('Summary'), findsNothing);
     expect(find.text('Meters'), findsOneWidget);
+    // Its own button, so a tap on it (or a screen reader) opens the Servers
+    // page and not a server.
+    expect(find.widgetWithText(TextButton, 'Meters'), findsOneWidget);
     expect(find.text('0/1 online'), findsOneWidget);
     expect(find.text('All clear'), findsNothing);
     expect(find.text('Medicine log'), findsOneWidget);
