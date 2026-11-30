@@ -1,0 +1,350 @@
+# Testing
+
+## Latest result
+
+Run on 30 November 2026 on the development PC (Windows 11, Flutter 3.50.1),
+`flutter test --concurrency=1`, version 1.3.1:
+
+**297 tests: 295 passed, 0 failed, 2 skipped.** The two skipped ones are
+the Liquid Glass pixel tests, which need the Impeller renderer; run with
+`flutter test --enable-impeller test/ui/glass_refraction_test.dart` both
+passed. The logs are in
+[`test-reports/2026-11-29-all-tests-1.3.1.log`](test-reports/2026-11-29-all-tests-1.3.1.log)
+and
+[`test-reports/2026-11-29-impeller-glass-1.3.1.log`](test-reports/2026-11-29-impeller-glass-1.3.1.log)
+(1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205,
+1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed; logs in the
+same folder).
+
+New in 1.3.1 (the owner's feedback on 1.3.0):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Settings in five tabs (Display, Accounts, Servers, Security, About): all five fit across a phone, each tab shows only its own group | `test/ui/app_widgets_test.dart` | 1 | no |
+| Tab bar: sliding along it opens the item where the finger is lifted (nothing opens while the finger is down); touch, hold, then slide (also drifting up or down) does the same; a slide back to its start acts like a tap | `test/ui/glass_test.dart` | 3 | no |
+| "Reduce transparency" draws one opaque colour with no glass effect (dark and light); clear glass is not blurred | `test/ui/glass_test.dart` | 1 (+1 updated) | no |
+| Glass pixels (Impeller): a bar near the bottom shows what is right behind it, not the top of the screen | `test/ui/glass_refraction_test.dart` | 1 | no |
+
+New in 1.3.0:
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Disk meters: bind mounts kept as aliases, USB drives get a meter once seen and say "Not connected" when unplugged, a configured list wins, labels | `test/services/disk_meters_test.dart` | 5 | no |
+| Weather: Open-Meteo answer parsed, rain outlook from 15-minute and hourly steps, greeting, client against a stand-in, cache and refresh, places / disk meters / shared settings synced (incl. delete) | `test/services/weather_test.dart` | 7 | no |
+| Companion rules with a clock that can be moved: schedules, medicine reminders only while not logged, breaks, tasks, events, rain once per spell, servers offline after 10 min (merged, none when nothing is reachable), backups, drives, quiet hours, snooze, notifications planned ahead with repeats | `test/services/companion_test.dart` | 11 | no |
+| Liquid Glass look: tint from the slider, reduce transparency; refraction pixels (Impeller only) | `test/ui/glass_test.dart`, `test/ui/glass_refraction_test.dart` | 2 + 1 | no |
+| Home Assistant against a stand-in on 127.0.0.1 (`test/support/fake_ha.dart`): addresses, login through the address that answers, Tailscale preferred, home Wi-Fi when Tailscale is down, wrong token refused, connection test, live states, reconnect after a restart | `test/services/home_test.dart` | 8 | no |
+| Confirmed actions: success only after the device reported its new state, a device that does not answer is "not confirmed", nothing optimistic, unavailable devices, bulb brightness and warm colour, Apple TV woken + app opened and confirmed by the reported app / not confirmed, Echo pause, essential devices stay on | `test/services/home_test.dart` | 9 | no |
+| Devices, groups, default scenes (once; a deleted one stays deleted), scene steps | `test/services/home_test.dart` | 4 | no |
+| Scenes: essential devices skipped, ask-before-off devices make it ask, missing TV socket shown as not set up, Good night with every step confirmed + red night mode + night clock + Undo, end result names what did not complete, Undo only for 30 s, without Home Assistant; devices, scenes, addresses and the token reach a second device by sync | `test/services/home_test.dart` | 7 | no |
+| Backup checks: systemd times (UTC, unix, local), status-file words, discovery (services with timers, status files; odd names and `..` paths refused), shell quoting, OK / Running / Failed / Overdue / timer stopped / old status file not a failure / status file FAILED / missing / unit removed, repository | `test/services/backup_test.dart` | 14 | no |
+| Google Calendar and Tasks with recorded-style answers: events (timed, all-day, cancelled), tasks, plain-language API errors, read into the device cache with GET only, not more often than every 15 min, one failing API does not stop the other, nothing read without permission, "Stop using" forgets | `test/services/google_data_test.dart` | 8 | no |
+| Database v4 (new tables and columns, upgrade from 1.0) | `test/data/migration_test.dart` | (updated) | no |
+| Screen-reader names (found on the emulator): every device tile is one button "Socket 2, OFF" with a tap action, the bulb's brightness button stays separate, the bell says "Messages" / "1 message waiting"; the narrow sidebar names every section and marks the selected one (the whole sidebar was missing from the screen-reader tree before); the Home page on a 420-point phone has no overflow; a scene's page (night clock) opens when the run sheet closes but not after Undo (also found on the emulator) | `test/ui/home_ui_test.dart` | 3 | no |
+
+New in 1.2.1:
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Fonts: Inter on Android, Windows and Linux, the Apple system font (SF Pro) on iOS and macOS; page titles not in the metric font; Apple-like letter spacing; only metric panels use the wide metric font | `test/ui/glass_test.dart` | 3 | no |
+| Liquid Glass tab bar: one button per section with its selected state, a tap selects; the page runs to the bottom edge under the bar and its padding clears the bar; on a phone the start page's status line floats in glass above the bar (on a desktop it does not) | `test/ui/glass_test.dart` | 3 | no |
+| Shell tests updated for the glass tab bar | `test/ui/app_widgets_test.dart` | (2) | no |
+
+New in 1.2.0:
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Stream server for "Play in VLC": Range header parsing, MIME types, listener on 127.0.0.1 only with a random link, whole file / HEAD / ranges / suffix ranges, 416 / 404 / 405, a player that disconnects mid-file (read cancelled, next request fine), Stop and idle expiry close the listener, three parallel ranges | `test/services/media_stream_test.dart` | 9 | no |
+| "Play in VLC" over SFTP: a 3 MB file on the lab read through the stream server, whole file (SHA-256), seeks, the last 64 KB, three parallel ranges | `test/integration/media_lab_test.dart` | 1 | yes |
+| Sync encryption: Argon2id against the RFC 9106 test vector, seal/open, wrong key, changed byte, foreign data, passphrase unlock / wrong passphrase / new passphrase keeps the data key, time of the key derivation | `test/services/sync_test.dart` | 3 | no |
+| Sync between two simulated devices: servers, passwords, host keys, web addresses and medicine log arrive; Google only sees ciphertext; newer edit wins; deletions travel and stay deleted; an undone dose disappears on the other device; the same server set up on both devices appears once with its history; data under another key is reported, not applied; forged secret names are refused | `test/services/sync_test.dart` | 6 | no |
+| Google sign-in against a fake Google on 127.0.0.1: PKCE (the token endpoint checks S256 of the verifier), loopback redirect, wrong `state` refused, cancel, missing Drive permission explained, expired test-mode sign-in forgets the token | `test/services/google_test.dart` | 5 | no |
+| Google Drive app folder against a fake Drive: multipart create in `appDataFolder`, list, download, replace, delete; an expired access token is refreshed once | `test/services/google_test.dart` | 2 | no |
+| Database v3 (upgrade from a 1.0 file now also checks the medicine tables) and the medicine log (log, same dose twice, undo, pause, remove with its log) | `test/data/migration_test.dart` | +1 | no |
+| Neon look: colour modes (red night mode keeps only red), heat colours, LED meters and graphs with unknown and missing values, the server dashboard at desktop / tablet / phone sizes with and without sensors (no overflow), the start page with summary, status bar and logging a dose | `test/ui/neon_test.dart` | 5 | no |
+
+The widget tests found two layouts that overflowed on narrow screens (the
+row of LED meters and long medicine names); both were fixed before the
+release build.
+
+Not testable here: a real Google account (the owner signs in), VLC on a
+real phone (VLC for Android was run on the emulator, see below), VLC on
+Windows (not installed on the development PC).
+
+New in 1.1.0:
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Wake-on-LAN (MAC, magic packet, network facts, relay commands incl. injection attempts, relay choice, wake flow, UDP send on loopback) | `test/services/wol_test.dart` | 17 | no |
+| Container web addresses (ports, labels, host and shared networks, databases excluded, loopback-only) | `test/services/web_links_test.dart` | 14 | no |
+| Database upgrade from a 1.0 file (schema v1 to v2) | `test/data/migration_test.dart` | 1 | no |
+| Wake-on-LAN against the lab: detection, a relay sending a real magic packet (to the lab's own loopback), full wake through a relay | `test/integration/wol_lab_test.dart` | 3 | yes |
+
+The Wake-on-LAN lab tests never send to a real network: the relay test sends
+to the lab's own loopback address, and the full wake test replaces the
+device's own UDP sender with a recorder.
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Core helpers | `test/core/core_test.dart` | 26 | no |
+| Database | `test/data/database_test.dart` | 11 | no |
+| Parsers on captured server output | `test/services/parsers_test.dart` | 22 | no |
+| Credentials, host keys, errors, alerts | `test/services/security_test.dart` | 17 | no |
+| Native libraries load | `test/smoke_compile_test.dart` | 3 | no |
+| UI (widget tests) | `test/ui/app_widgets_test.dart` | 6 | no |
+| Terminal keyboard input (1.0.1) | `test/ui/terminal_input_test.dart` | 12 | no |
+| Integration against the test lab | `test/integration/lab_test.dart` | 40 | yes |
+
+The terminal input tests cover the Ctrl/Alt encoding, the soft-keyboard
+client (keys that reach the platform before a reset are sent once,
+backspace and word deletion, composed CJK text, emoji, resets only in typing
+pauses), the wiring in the terminal screen through the real text-input
+channel, and one test that reproduces the original bug in xterm 4.0.0's own
+input widget ("  w", "  wh", "  who" become "wwhwho").
+
+## Android emulator, end to end through the app's screens
+
+The release APK was driven on an Android 11 (x86_64) emulator with adb and
+uiautomator (scripts `emu_s*.ps1` in the toolchain folder, screenshots in the
+toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
+
+| Step | 1.0.0 | 1.0.1 | 1.1.0 (installed over 1.0.1) |
+|---|---|---|---|
+| Install and cold start | OK, 2.2 s | OK, 2.7 s | Upgrade install OK, version 1.1.0 reported by Android |
+| Add the lab server in the UI, host key dialog shows the lab's fingerprint, trust, connect | OK | OK | Done in 1.0.1 before the upgrade; after the upgrade the server, its trusted host key and its password were still there and it connected |
+| Overview with live data; server detail tabs (Overview, Hardware, Storage, Network, Services, Docker, Terminal, Files) | OK | OK | OK |
+| Terminal: `whoami`, `tty`, `uname -sr` sent as fast key events | **Failed**: arrived as `whhohoami`, `ttty`, `unamme --sr` | OK | OK |
+| Terminal: typing on the on-screen keyboard, keyboard Enter, keyboard Backspace | not run | OK | not repeated |
+| Terminal: Ctrl on the extra-keys bar + keyboard `c` interrupts `sleep 30` | not run (Ctrl did not apply to keyboard letters) | OK | not repeated |
+| Crash check (logcat `FATAL EXCEPTION`) | none | none | none |
+
+1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
+Fire HD 10 Plus): install, start and the same screens, no crash.
+
+### 1.3.1 on the Android 11 emulator
+
+The emulator draws with Impeller's **OpenGL ES** backend, the kind of
+device on which the owner saw 1.3.0's glass show a still, mirrored picture
+of the top of the screen. 1.3.1 (x86_64 build of the release code) was
+installed over 1.3.0 ("Success", versionName 1.3.1, versionCode 7); S2, S10
+(stand-in Home Assistant) and S12 ran again, then `emu_s13_v131.ps1`
+(chain_131, 30 November, 00:38 to 00:52; screenshots `v131_*.png` in the
+toolchain logs).
+
+Glass check: Liquid Glass at **Clear**, the long Settings → Servers tab,
+a screenshot, the page scrolled by about 400 pixels, a second screenshot,
+then the average colour change (0 to 255) inside the bar and in the page
+just above it.
+
+| Check | Result |
+|---|---|
+| Clear glass shows the page that moves behind it | 1.3.1: bar 8.7, page above 10.7: the bar changes with the page. The same check on the 1.3.0 build (chain_131b, fresh emulator): bar **0**, page 17; its screenshot shows an upside-down copy of the page title and bell inside the bar ([`screenshots/glass-1.3.0-mirrored.png`](screenshots/glass-1.3.0-mirrored.png)) |
+| "Reduce transparency" is solid | bar 0, page above 10.4: nothing shows through ([`screenshots/glass-1.3.1-reduce-transparency.png`](screenshots/glass-1.3.1-reduce-transparency.png)) |
+| Settings tabs on the phone | all five across the screen (216 pixels each); Security shows SSH keys and host keys only, About the licences |
+| Slide along the tab bar from Overview to Servers | Servers opens when the finger is lifted |
+| Touch and hold Overview, then slide (drifting upwards) to Home | Home opens |
+| A tap on Overview | Overview opens |
+| S10 again (Home page, switching confirmed / not confirmed, Apple TV, Good night with Undo and no night clock after Undo, Good morning, Messages, sidebar) and S12 (Backups: status file OK, last success) | OK |
+| Crash check (logcat) | no FATAL EXCEPTION, no Flutter errors |
+
+### 1.3.0 on the Android 11 emulator
+
+x86_64 build of the release code (`build_android.bat x64test`), fresh
+emulator; its writable disks on C: (the USB drive stalled under them on
+28 November at 20:50). The lab server was added through the app's screens.
+Home Assistant was the stand-in `tool/fake_ha_server.dart` on the PC
+(`10.0.2.2:18123` from the emulator): its devices answer 6 s after a
+command, socket 3 never answers. Scripts `emu_s10_v130.ps1` and
+`emu_s12_backups.ps1`, screenshots `v130_*.png` and `s12_*.png` in the
+toolchain logs. Final runs: chain_130e and chain_130f (28 November, 23:29
+to 23:46).
+
+| Check | Result |
+|---|---|
+| Install and cold start | OK, 2.5 s; no crash, no Flutter errors in the log |
+| Phone tab bar Overview · Home · Servers · Services · More; Today card and bell on the start page | OK |
+| Home page before set-up ("Connect Home Assistant", scenes shown) | OK |
+| Set up through the app's own screen (address and token), connected "via home Wi-Fi" | OK |
+| Add devices from Home Assistant's list: bulb, Apple TV, Echo, three sockets | OK |
+| Device tiles with the real states (Bulb ON · 80 %, Socket 1 ON, Socket 2/3 OFF), each one screen-reader button ("Socket 2, OFF") | OK |
+| Tap Socket 2: "Switching on…", then "On (confirmed)" after the device answered | OK |
+| Tap Socket 3 (never answers): stays OFF, "Not confirmed – check the device" | OK |
+| Echo: "Song / Artist, Playing · on Echo 1" with previous / pause / next / volume | OK (screenshot) |
+| Apple TV: Neptune → "Neptune is open" only after the Apple TV reported it | OK |
+| Good night (asks first): "All 6 steps done" (devices off confirmed, socket 3 "already off (confirmed)", red night mode, night clock); Undo → "Undone: everything is back as before", full colour, devices back, no night clock | OK. In the first run the night clock still opened after Undo: fixed |
+| Good night again without Undo: the dim red night clock opens when the sheet is closed | OK |
+| Good morning: morning view with calendar and tasks | OK |
+| Messages and Rules (medicine rule, quiet hours) | OK |
+| Phone sideways: sidebar with Home, Weather, Messages, Docker | OK |
+| Backups tab of the lab: Find backups lists the lab's status file and its dpkg-db-backup timer; the status file watched: "OK", "Last success Sat 28 Nov 20:50" | OK (in the first runs the test script had not created the lab's status file) |
+
+### 1.2.1 on the Android 11 emulator
+
+Fresh emulator (cold start 2.8 s), the lab server added and trusted through
+the app's screens (`emu_s2_add_server.ps1` now reads the form fields from
+the screen: they were at the same positions as before the font change), then
+`emu_s9_v121.ps1` (screenshots `v121_*.png` in the toolchain logs):
+
+| Check | Result |
+|---|---|
+| Glass tab bar on the start page | One accessibility button per section (Overview, Servers, Services, More), Overview `selected=true`; after tapping Servers, Servers is selected and Overview not |
+| Pages under the glass | The start page and the server dashboard scroll on underneath the bar, visible through it; the status line floats in glass above the bar |
+| Fonts | Inter everywhere; the wide font only on Summary, CPU Overview, Memory, Disks, Network and the other metric panels |
+| More page | Glass sheet with the six sections; Settings opens from it |
+| Phone held sideways (914 × 411 points) | The tab bar is replaced by the floating glass sidebar |
+| Crash check | No FATAL EXCEPTION in logcat |
+
+### 1.2.0 on the Android 11 emulator
+
+Fresh emulator, the lab server added and trusted through the app's screens,
+VLC for Android 3.7.2 (x86_64 build from videolan.org) installed
+(scripts `emu_s7_v120.ps1`, `emu_s8_v120b.ps1`; screenshots `v120_*.png`,
+`v120b_*.png` in the toolchain `logs` folder).
+
+| Check | Result |
+|---|---|
+| Start page with live data: quick actions, All clear / Needs attention, Summary meters, server card with LED strips, status bar ("1 server · 1 online · 2 containers running · 1 alert") | OK |
+| Server dashboard: meters (CPU, MEM, DISK, TEMP shows "n/a" because the lab has no sensor, LOAD), CPU Overview, Memory, Disks / Network / Thermals ("Unavailable") / Load / Uptime / Swap panels | OK |
+| Add a medicine through the medicines list | OK |
+| Red night mode (Settings → Colour mode) recolours the whole app; back to full colour | OK |
+| Settings → Sync shows "Sign in with Google" (the build contains the Google client) | OK |
+| Play: tap `~/Media/test-tone.wav` on the lab → VLC opens; HomeOps shows its "HomeOps is streaming" notification and the Streaming banner; Stop removes both | OK (first run: VLC first asked for Android's file access on its own first start) |
+| Second run (after the fixes), VLC's storage access granted beforehand with adb: tap the file → VLC plays it in the background and holds an established TCP connection to 127.0.0.1 (HomeOps' stream server), read from `/proc/net/tcp` by VLC's user id; banner and Stop OK | OK (1 connection) |
+| Second run: log a dose by tapping its own button ("Test medicine, taken at 02:48"), tap again to undo | OK |
+| No crash (`FATAL EXCEPTION`) in logcat | none (both runs) |
+
+The first run also found four small problems, fixed before the release
+build: a dose button was not its own element for screen readers (the whole
+card read as one button), "Memory Utilization" was cut on phones, the
+uptime panel showed an empty LED strip, and the empty-state medicine card was
+wider than the welcome text.
+
+The 1.1.0 emulator run used an x86_64 build of the same code
+(`build_android.bat x64test`); the released APK is ARM only and an emulator
+on this PC cannot run ARM code. Its contents were checked instead: signed
+with the release key (v2), version 1.1.0 (3), native code for arm64-v8a and
+armeabi-v7a only.
+
+## Windows (1.1.0)
+
+- Build starts, window title "HomeOps", a second start only brings the first
+  window forward, closes cleanly.
+- Installer: silent per-user install (26 files, Start menu shortcut,
+  uninstall entry version 1.1.0, `HomeOps.exe` version 1.1.0+3), the
+  installed app starts, the uninstaller removes files, shortcut and entry.
+
+Screenshot of the 1.0.1 terminal check: [`screenshots/android-terminal.png`](screenshots/android-terminal.png).
+
+## What was tested against a real Linux system
+
+The integration tests run the app's own services (the same code the UI calls)
+against **HomeOpsTestLab**, a disposable Ubuntu 24.04 WSL 2 system on the
+development PC with real OpenSSH 9.6, systemd and Docker 29
+([`testlab/README.md`](../testlab/README.md)). They do not use mocks.
+
+- **Connections and host keys:** first-use approval with the fingerprint
+  checked against `ssh-keygen -lf`; reconnect without prompting; background
+  connections never trust an unknown key; rejecting a key stores nothing; a
+  changed key is blocked, logged and not offered as a simple approval; wrong
+  password is an authentication failure that is not retried; a closed port is
+  reported offline with a retry scheduled; a failing primary address falls back
+  to the alternate one and remembers it; the discovery probe reads the same
+  host key without logging in.
+- **sudo:** commands run as root through sudo with the password on stdin (the
+  password does not appear in `ps` output); passwordless sudo works.
+- **Key authentication:** generated Ed25519 key installed like `ssh-copy-id`
+  (idempotent, `~/.ssh` 700 and `authorized_keys` 600); imported
+  passphrase-protected OpenSSH key; PEM RSA key (rsa-sha2 signatures, which
+  OpenSSH 9 requires); ECDSA key; unknown key rejected.
+- **Monitoring:** metrics and rates from two samples, cross-checked with
+  `hostname`, `/proc/meminfo`, `nproc` and `df` on the server; works for a user
+  without extra rights.
+- **Docker:** listing with health, compose project, ports and live stats;
+  restart, stop and start each verified with `docker inspect`; logs, live log
+  follow, inspect with environment values masked (and revealed on request);
+  invented container ids refused; a user without Docker access gets an
+  explanation; automatic sudo fallback for a user outside the `docker` group.
+- **systemd:** listing; start, restart, stop, enable and disable through sudo,
+  each verified with `systemctl is-active` / `is-enabled`; status and journal;
+  a user without rights gets a clear message and nothing changes; a wrong sudo
+  password is reported (and not echoed) and nothing changes; invented unit
+  names refused.
+- **Files:** create, rename (never overwriting), copy, move, chmod, symlinks,
+  search and recursive delete; protected system folders cannot be deleted;
+  atomic text saves keep permissions and leave no temporary files; a
+  conflicting edit on the server is detected (also when the size is
+  unchanged); Windows line endings preserved; binary files refused by the
+  editor; 48 MiB upload and download verified with SHA-256 on both ends; no
+  silent overwrite on either side; cancelled uploads and downloads leave no
+  partial files; folder download is a valid `.tar.gz`.
+- **Terminal:** a real PTY (`/dev/pts/N`), command output, UTF-8 output,
+  Ctrl+C interrupting a running command, resize reported by `stty size`, two
+  tabs on one connection.
+- **Offline and recovery:** sshd stopped in the lab while connected: the
+  disconnect is detected, the last metrics and container list stay visible and
+  are marked as cached, and after sshd is started again the app reconnects and
+  logs "Went offline" and "Back online".
+
+## What was not tested
+
+- The user's real servers (homeserver, homeserver2, C1) were not contacted.
+- Tailscale discovery was tested only with captured JSON (parsers), not
+  against a live tailnet or the Tailscale API.
+- mDNS discovery and the LAN scan were not run against a network.
+- Temperature sensors: the lab (WSL) exposes none, so sensor parsing is
+  covered only by unit tests with sample `hwmon`/`thermal` output.
+- The Android APK was tested on Android 11 and 9 (x86_64) emulators (see
+  above), 1.3.0 on Android 11 only: the Android 9 emulator image no longer
+  boots on the development PC (boot loop, its first-stage init does not
+  find the `/vendor` disk; `diag_api28.ps1` in the toolchain), so the
+  frosted-glass fallback, notifications and the background check on
+  Android 9 (Fire HD 10 Plus) are untested. The owner has used 1.0.x to
+  1.2.1 on his devices with his servers (Wake-on-LAN, the web-page links
+  and the Google sync confirmed working); 1.3.0 has not been on a physical
+  device yet (also not the new glass and its smoothness, or how the phone
+  delivers notifications while HomeOps is closed).
+- Google sign-in and Google Drive were tested against local stand-ins that
+  behave like Google (token endpoint with PKCE check, Drive app folder);
+  a real Google account was not used on this PC. The same for Google
+  Calendar and Tasks (recorded-style answers).
+- 1.3: the real Home Assistant, the HomeMate devices (in Smart Life), the
+  Echos and the Apple TV were not used; Home Assistant was replaced by a
+  stand-in that speaks its WebSocket API (`test/support/fake_ha.dart`).
+  Whether Alexa Devices reports "now playing" for the owner's Echos and
+  whether the Apple TV lists Neptune can only be seen on his setup. The
+  backup checks ran against captured `systemctl` output and a status file
+  in the test lab, not against the owner's backup jobs. Open-Meteo was
+  not called (recorded answers).
+- No iOS build was made (no Mac available).
+- The Windows app was started on the development PC up to 1.3.0 (smoke
+  test, installer test, and in 1.0.1 a terminal test through window
+  messages); the other screens are covered by widget tests. 1.3.1 was only
+  built and packaged: since 29 November the owner's own HomeOps is installed
+  and in use on that PC, and a test build would open his data and contact
+  his servers (the smoke and installer tests now skip by themselves there).
+- The glass fix was checked on the Android 11 emulator, which draws with
+  OpenGL ES (the 1.3.0 fault reproduced there, see "1.3.1 on the Android 11
+  emulator"); not on a real phone yet.
+
+## Performance note
+
+`tool/sftp_bench.dart` measures SFTP throughput per cipher in an AOT build
+against the lab (loopback, 32 MiB):
+
+| Cipher | Upload | Download |
+|---|---|---|
+| chacha20-poly1305 (HomeOps default) | 17.8 MB/s | 14.3 MB/s |
+| aes128-ctr + hmac-sha2-256-etm | 6.4 MB/s | 6.0 MB/s |
+| aes128-gcm | 0.8 MB/s | 0.8 MB/s |
+| aes256-gcm (dartssh2 default) | 0.7 MB/s | 0.7 MB/s |
+
+HomeOps therefore prefers chacha20-poly1305. Over a real network the link
+speed may be the limit instead.
+
+## Running the tests
+
+```
+flutter test --exclude-tags lab     # everything that needs no lab
+flutter test test/integration       # lab tests (skipped if the lab is down)
+flutter test --concurrency=1        # everything
+```

@@ -1,0 +1,157 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homeops/app.dart';
+import 'package:homeops/data/medication_repository.dart';
+import 'package:homeops/models/connection.dart';
+import 'package:homeops/models/metrics.dart';
+import 'package:homeops/models/server.dart';
+import 'package:homeops/services/app_services.dart';
+import 'package:homeops/services/monitoring/monitor_service.dart';
+import 'package:homeops/state/providers.dart';
+import 'package:homeops/ui/neon/neon.dart';
+import 'package:homeops/ui/screens/server_dashboard.dart';
+import 'package:homeops/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+ServerMetrics _metrics(DateTime t, double cpu, {bool temps = true}) => ServerMetrics(
+      timestamp: t,
+      cpuPercent: cpu,
+      perCorePercent: List<double>.generate(12, (i) => (cpu + i * 7) % 100),
+      load1: 1.5,
+      load5: 1.2,
+      load15: 0.9,
+      memTotal: 16 << 30,
+      memAvailable: 6 << 30,
+      swapTotal: 4 << 30,
+      swapFree: 3 << 30,
+      disks: const [DiskUsage(device: '/dev/sda1', mount: '/', fsType: 'ext4', total: 500 << 30, used: 300 << 30, available: 200 << 30)],
+      uptimeSeconds: 123456,
+      temperatures: temps ? const [TemperatureReading(source: 'coretemp', label: 'Package id 0', celsius: 52)] : const [],
+      processCount: 240,
+    );
+
+Future<void> _pumpDashboard(WidgetTester tester, Size size, {bool temps = true, int samples = 30}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  final now = DateTime(2026, 11, 28, 12);
+  final recent = [for (var i = 0; i < samples; i++) _metrics(now.subtract(Duration(seconds: 3 * (samples - i))), 10.0 + i, temps: temps)];
+  final server = ServerConfig(
+    id: 's1',
+    name: 'homeserver',
+    host: '192.168.1.10',
+    username: 'admin',
+    createdAt: now,
+    updatedAt: now,
+  );
+  await tester.pumpWidget(MaterialApp(
+    key: ValueKey('$size $temps $samples'),
+    theme: buildTheme(Brightness.dark),
+    home: Scaffold(
+      body: ServerDashboard(
+        server: server,
+        state: MonitorState(metrics: recent.isEmpty ? _metrics(now, 12, temps: temps) : recent.last, lastUpdated: now),
+        info: const ConnectionInfo(status: ConnectionStatus.connected),
+        recent: recent,
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
+void main() {
+  test('colour modes: full colour has no filter, night mode keeps only red', () {
+    expect(Phosphor.color.filter, isNull);
+    expect(Phosphor.parse('red'), Phosphor.red);
+    expect(Phosphor.parse('nonsense'), Phosphor.color);
+    for (final p in Phosphor.values.where((p) => p != Phosphor.color)) {
+      expect(p.filter, isNotNull, reason: p.name);
+    }
+    final (r, g, b, _) = Phosphor.red.tint!;
+    expect(r, 1.0);
+    expect(g, lessThan(0.1));
+    expect(b, lessThan(0.1));
+  });
+
+  test('heat colours run green to red', () {
+    expect(Neon.heatAt(0), Neon.heat.first);
+    expect(Neon.heatAt(1), Neon.heat.last);
+    expect(Neon.heatAt(-5), Neon.heat.first);
+  });
+
+  testWidgets('LED meters and scope graphs draw known, unknown and missing values', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(
+        body: ListView(
+          children: [
+            const LedMeter(value: 0.42, segments: 20),
+            const LedMeter(value: null, segments: 20),
+            const LedMeter(value: 1.0, colors: Neon.heat, segments: 30),
+            const SizedBox(height: 200, child: LedMeter(value: 0.7, vertical: true, segments: 16)),
+            const SizedBox(
+              height: 120,
+              child: ScopeGraph(series: [
+                ScopeSeries(color: Neon.cpu, values: [1, 5, null, 7, 9], fill: true),
+                ScopeSeries(color: Neon.thermal, values: [40, 41, 42, 43, 44], max: 110),
+                ScopeSeries(color: Neon.cpu, values: [], heatColored: true),
+              ], maxY: 100, leftLabels: ['100%', '50%', '0%'], rightLabels: ['110°', '55°', '0°']),
+            ),
+            NeonCard(title: 'Network', icon: Icons.public, color: Neon.network, value: '22 KB/s', subtitle: 'R: 14 KB/s  S: 8 KB/s', child: const SizedBox(height: 10)),
+          ],
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Network'), findsOneWidget);
+    expect(find.text('22 KB/s'), findsOneWidget);
+  });
+
+  testWidgets('server dashboard on a desktop and a phone, with and without sensors', (tester) async {
+    for (final (size, temps) in [(const Size(1400, 1000), true), (const Size(400, 860), false), (const Size(800, 1200), true)]) {
+      await _pumpDashboard(tester, size, temps: temps);
+      expect(find.text('CPU Overview'), findsOneWidget);
+      expect(find.text(size.width >= 600 ? 'Memory Utilization' : 'Memory'), findsOneWidget);
+      expect(find.text(temps ? '52 °C' : 'Unavailable'), findsWidgets);
+      await tester.scrollUntilVisible(find.text('Logical processors'), 300);
+      expect(find.textContaining('CPU 11'), findsOneWidget);
+    }
+    // First samples: the graphs say they are still collecting.
+    await _pumpDashboard(tester, const Size(1400, 1000), samples: 1);
+    expect(find.text('Collecting live samples…'), findsWidgets);
+    tester.view.reset();
+  });
+
+  testWidgets('start page: summary, apps, status bar and the medicine log', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    final s = AppServices.forTesting();
+    final srv = s.newServer(name: 'homeserver', host: '192.168.1.10', username: 'admin', authMethod: AuthMethod.password);
+    s.saveServer(srv, isNew: true);
+    final med = s.medications.create(name: 'Medicine A', dose: '1 tablet', slots: [DoseSlot.morning, DoseSlot.night]);
+    await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Medicine log'), findsOneWidget);
+    expect(find.textContaining('1 server · 0 online'), findsOneWidget);
+    expect(find.text('Wake homeserver'), findsNothing, reason: 'no Wake-on-LAN address learned yet');
+
+    // Tap "Medicine A · 1 tablet" in the morning row: logged with the time.
+    await tester.tap(find.text('Medicine A · 1 tablet').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    final today = MedicationRepository.dayOf(DateTime.now());
+    expect(s.medications.day(today).keys, contains('${med.id}:$today:morning'));
+    expect(find.text('1 / 2'), findsOneWidget);
+    // Tap again: undone.
+    await tester.tap(find.text('Medicine A · 1 tablet').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(s.medications.day(today), isEmpty);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+    s.dispose();
+    tester.view.reset();
+  });
+}

@@ -1,0 +1,118 @@
+@@homeops 1
+@@uptime
+2494.70 34842.92
+@@loadavg
+0.05 0.03 0.00 1/305 10645
+@@stat
+cpu  2170 0 3022 3484299 969 0 566 0 0 0
+cpu0 172 0 304 248708 63 0 352 0 0 0
+cpu1 130 0 192 248850 182 0 126 0 0 0
+cpu2 165 0 228 248768 115 0 36 0 0 0
+cpu3 104 0 427 248637 136 0 32 0 0 0
+cpu4 169 0 246 248748 135 0 4 0 0 0
+cpu5 118 0 114 249133 12 0 2 0 0 0
+cpu6 228 0 244 248740 64 0 1 0 0 0
+cpu7 127 0 188 249016 15 0 3 0 0 0
+cpu8 233 0 265 248756 39 0 0 0 0 0
+cpu9 82 0 94 249172 23 0 1 0 0 0
+cpu10 210 0 225 248745 86 0 0 0 0 0
+cpu11 80 0 131 249123 29 0 4 0 0 0
+cpu12 260 0 251 248724 55 0 0 0 0 0
+cpu13 88 0 107 249172 9 0 0 0 0 0
+@@meminfo
+MemTotal:       16083640 kB
+MemFree:        15340268 kB
+MemAvailable:   15450772 kB
+Buffers:            4656 kB
+Cached:           285924 kB
+SwapTotal:       4194304 kB
+SwapFree:        4194304 kB
+SReclaimable:      17976 kB
+@@netdev
+    lo:    5493      40    0    0    0     0          0         0     5493      40    0    0    0     0       0          0
+  eth0: 2566122    3910    0    0    0     0          0      2135    70483     371    0    0    0     0       0          0
+docker0:     168       6    0    0    0     0          0         0      526       5    0    0    0     0       0          0
+vethb2df147:     126       3    0    0    0     0          0         0     1798      23    0    0    0     0       0          0
+veth7c7a131:     126       3    0    0    0     0          0         0     1560      20    0    0    0     0       0          0
+@@diskstats
+   1       0 ram0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       1 ram1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       2 ram2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       3 ram3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       4 ram4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       5 ram5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       6 ram6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       7 ram7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       8 ram8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1       9 ram9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      10 ram10 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      11 ram11 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      12 ram12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      13 ram13 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      14 ram14 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   1      15 ram15 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       0 loop0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       1 loop1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       2 loop2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       3 loop3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       4 loop4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       5 loop5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       6 loop6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   7       7 loop7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+   8       0 sda 1701 429 211098 765 0 0 0 0 0 628 765 0 0 0 0 0 0
+   8      16 sdb 107 70 8922 60 0 0 0 0 0 56 60 0 0 0 0 0 0
+   8      32 sdc 51 0 2368 6 2 0 8 22 0 32 46 0 0 0 0 1 16
+   8      48 sdd 3906 495 494594 2125 17545 5781 29065008 13506 0 5832 18048 133 2 400712 35 1376 2381
+   8      64 sde 3083 13178 182708 3990 394 771 9704 598 0 1176 4755 54 6 230264 10 108 156
+@@df
+Filesystem     Type        1-blocks         Used     Available Capacity Mounted on
+drivers        9p      253861294080 245598412800    8262881280      97% /usr/lib/wsl/drivers
+/dev/sdd       ext4   1081101176832    852008960 1025256812544       1% /
+rootfs         rootfs    8229687296      2736128    8226951168       1% /init
+@@netmounts
+@@removable
+loop0 0
+loop1 0
+loop2 0
+loop3 0
+loop4 0
+loop5 0
+loop6 0
+loop7 0
+ram0 0
+ram1 0
+ram10 0
+ram11 0
+ram12 0
+ram13 0
+ram14 0
+ram15 0
+ram2 0
+ram3 0
+ram4 0
+ram5 0
+ram6 0
+ram7 0
+ram8 0
+ram9 0
+sda 0
+sdb 0
+sdc 0
+sdd 0
+sde 0
+@@usb
+@@thermal
+@@hwmon
+@@ipaddr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet 10.255.255.254/32 brd 10.255.255.254 scope global lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 172.18.112.7/20 brd 172.18.127.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::215:5dff:fee5:75fb/64 scope link \       valid_lft forever preferred_lft forever
+3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\       valid_lft forever preferred_lft forever
+3: docker0    inet6 fe80::40f4:2dff:feaf:7cc6/64 scope link \       valid_lft forever preferred_lft forever
+4: vethb2df147    inet6 fe80::fc99:b8ff:fe6e:3853/64 scope link \       valid_lft forever preferred_lft forever
+5: veth7c7a131    inet6 fe80::9003:b2ff:fe5c:60ec/64 scope link \       valid_lft forever preferred_lft forever
+@@procs
+27
+@@end

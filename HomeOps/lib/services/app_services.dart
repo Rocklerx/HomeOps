@@ -1,0 +1,504 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/app_log.dart';
+import '../data/app_settings.dart';
+import '../data/backup_repository.dart';
+import '../data/database.dart';
+import '../data/companion_repository.dart';
+import '../data/home_repository.dart';
+import '../data/medication_repository.dart';
+import '../data/repositories.dart';
+import '../data/secret_store.dart';
+import '../data/weather_repository.dart';
+import '../models/activity.dart';
+import '../models/connection.dart';
+import '../models/metrics.dart';
+import '../models/server.dart';
+import '../ssh/connection_manager.dart';
+import '../ssh/host_key_verifier.dart';
+import 'activity_log.dart';
+import 'backup/backup_service.dart';
+import 'companion/background.dart';
+import 'companion/companion_engine.dart';
+import 'companion/companion_service.dart';
+import 'companion/notifier.dart';
+import 'credential_service.dart';
+import 'discovery/discovery_service.dart';
+import 'docker/docker_service.dart';
+import 'files/sftp_service.dart';
+import 'files/transfer_manager.dart';
+import 'google/google_data.dart';
+import 'home/ha_client.dart';
+import 'home/home_service.dart';
+import 'home/scene_runner.dart';
+import 'media/media_service.dart';
+import 'monitoring/disk_meters.dart';
+import 'monitoring/monitor_service.dart';
+import 'sync/google_auth.dart';
+import 'sync/sync_engine.dart';
+import 'sync/sync_service.dart';
+import 'systemd/systemd_service.dart';
+import 'terminal/terminal_manager.dart';
+import 'weather/weather.dart';
+import 'weather/weather_service.dart';
+import 'wol/wol_service.dart';
+
+/// Composition root: owns the database, repositories and long-lived services.
+class AppServices {
+  AppServices._({
+    required this.db,
+    required this.secrets,
+    required this.dataDirectory,
+    this.googleConfig,
+    OpenMeteoClient? weatherClient,
+    http.Client? googleClient,
+    HaConnector? haConnector,
+  })  : servers = ServerRepository(db),
+        weatherRepo = WeatherRepository(db),
+        keys = KeyRepository(db),
+        knownHosts = KnownHostRepository(db),
+        metricsRepo = MetricsRepository(db),
+        snapshots = SnapshotRepository(db),
+        inventory = InventoryRepository(db),
+        activityRepo = ActivityRepository(db),
+        discoveryRepo = DiscoveryRepository(db),
+        settingsRepo = SettingsRepository(db),
+        webLinks = WebLinkRepository(db),
+        medications = MedicationRepository(db),
+        backupRepo = BackupRepository(db) {
+    settings = ValueNotifier(AppSettings.load(settingsRepo));
+    weather = WeatherService(db: db, repo: weatherRepo, client: weatherClient);
+    shared = SharedSettings(db);
+    homeRepo = HomeRepository(db, shared);
+    home = HomeService(
+      db: db,
+      secrets: secrets,
+      shared: shared,
+      repo: homeRepo,
+      connector: haConnector,
+      onTokenChanged: () => unawaited(sync.secretChanged()),
+    );
+    scenes = SceneRunner(home);
+    companionRepo = CompanionRepository(db, shared);
+    companion = CompanionService(
+      db: db,
+      repo: companionRepo,
+      meds: medications,
+      context: companionContext,
+      ringHere: () => ringsHere,
+    );
+    activity = ActivityLog(activityRepo);
+    credentials = CredentialService(secrets, keys);
+    hostKeys = HostKeyVerifier(knownHosts, activity);
+    connections = ConnectionManager(
+      servers: servers,
+      credentials: credentials,
+      verifier: hostKeys,
+      activity: activity,
+      connectTimeout: () => Duration(seconds: settings.value.connectTimeoutSec),
+    );
+    monitor = MonitorService(
+      connections: connections,
+      servers: servers,
+      metrics: metricsRepo,
+      snapshots: snapshots,
+      settings: () => settings.value,
+      onSample: _onSample,
+    );
+    docker = DockerService(connections: connections, inventory: inventory, snapshots: snapshots, activity: activity);
+    wol = WolService(
+      connections: connections,
+      servers: servers,
+      activity: activity,
+      refreshNow: (id) => unawaited(monitor.refreshNow(id)),
+    );
+    systemd = SystemdService(connections: connections, inventory: inventory, snapshots: snapshots, activity: activity);
+    backups = BackupService(connections: connections, servers: servers, repo: backupRepo);
+    files = SftpService(connections: connections, activity: activity);
+    media = MediaService(files: files, activity: activity);
+    transfers = TransferManager(connections: connections, activity: activity);
+    terminals = TerminalManager(
+      connections: connections,
+      activity: activity,
+      scrollback: () => settings.value.terminalScrollback,
+    );
+    discovery = DiscoveryService(
+      repo: discoveryRepo,
+      servers: servers,
+      knownHosts: knownHosts,
+      secrets: secrets,
+      settings: () => settings.value,
+      activity: activity,
+    );
+    syncEngine = SyncEngine(
+      db: db,
+      secrets: secrets,
+      callbacks: SyncCallbacks(
+        serverChanged: connections.serverUpdated,
+        serverRemoved: (id) async {
+          final s = servers.get(id);
+          if (s != null) await deleteServer(s, viaSync: true);
+        },
+        serverRekeyed: (oldId, newId) {
+          terminals.closeAllFor(oldId);
+          connections.remove(oldId);
+          monitor.forget(oldId);
+        },
+      ),
+    );
+    final oauth = googleConfig;
+    googleAuth = oauth == null
+        ? null
+        : GoogleAuth(
+            config: oauth,
+            secrets: secrets,
+            client: googleClient,
+            openBrowser: (u) => launchUrl(u, mode: LaunchMode.externalApplication),
+            onWaiting: (waiting) => waiting
+                ? media.launcher.hold('signin', headline: 'HomeOps is waiting for Google', text: 'Finish the sign-in in the browser, then come back.')
+                : media.launcher.release('signin'),
+          );
+    sync = SyncService(
+      db: db,
+      secrets: secrets,
+      settings: settingsRepo,
+      engine: syncEngine,
+      auth: googleAuth,
+      deviceName: _deviceName,
+    );
+    google = GoogleDataService(db: db, settings: settingsRepo, auth: googleAuth, client: googleClient);
+  }
+
+  /// Google sign-in client of this build (null: sync not available).
+  final GoogleOAuthConfig? googleConfig;
+
+  static Future<String> _deviceName() async {
+    if (Platform.isAndroid) {
+      try {
+        final n = await const MethodChannel('homeops/media').invokeMethod<String>('deviceName');
+        if (n != null && n.trim().isNotEmpty) return n.trim();
+      } catch (_) {}
+      return 'Android device';
+    }
+    try {
+      return Platform.localHostname;
+    } catch (_) {
+      return Platform.operatingSystem;
+    }
+  }
+
+  /// Opens the on-device database in the platform's private app data
+  /// directory and wires all services.
+  static Future<AppServices> create() async {
+    final dir = await getApplicationSupportDirectory();
+    await dir.create(recursive: true);
+    final dbPath = p.join(dir.path, 'homeops.db');
+    final services = AppServices._(
+      db: AppDatabase.open(dbPath),
+      secrets: OsSecretStore(),
+      dataDirectory: dir.path,
+      googleConfig: GoogleOAuthConfig.fromEnvironment(),
+    );
+    log.i('app', 'Database at $dbPath');
+    services._startHousekeeping();
+    services.wol.start();
+    services.weather.start();
+    unawaited(services.sync.start());
+    unawaited(services.google.start());
+    services.home.start();
+    final notifier = LocalMessageNotifier(onAction: (key, action) => unawaited(services.companion.answer(key, action)));
+    await notifier.init();
+    services.companion.notifier = notifier;
+    services.companion.start();
+    unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
+    return services;
+  }
+
+  /// In-memory services for tests (nothing is fetched from the internet
+  /// unless a [weatherClient] stand-in is given and started).
+  @visibleForTesting
+  factory AppServices.forTesting({
+    SecretStore? secrets,
+    GoogleOAuthConfig? googleConfig,
+    OpenMeteoClient? weatherClient,
+    http.Client? googleClient,
+    HaConnector? haConnector,
+  }) =>
+      AppServices._(
+        db: AppDatabase.inMemory(),
+        secrets: secrets ?? MemorySecretStore(),
+        dataDirectory: Directory.systemTemp.path,
+        googleConfig: googleConfig,
+        weatherClient: weatherClient,
+        googleClient: googleClient,
+        haConnector: haConnector,
+      );
+
+  final AppDatabase db;
+  final SecretStore secrets;
+  final String dataDirectory;
+
+  final ServerRepository servers;
+  final KeyRepository keys;
+  final KnownHostRepository knownHosts;
+  final MetricsRepository metricsRepo;
+  final SnapshotRepository snapshots;
+  final InventoryRepository inventory;
+  final ActivityRepository activityRepo;
+  final DiscoveryRepository discoveryRepo;
+  final SettingsRepository settingsRepo;
+  final WebLinkRepository webLinks;
+  final MedicationRepository medications;
+  final BackupRepository backupRepo;
+  late final BackupService backups;
+
+  late final ValueNotifier<AppSettings> settings;
+  late final ActivityLog activity;
+  late final CredentialService credentials;
+  late final HostKeyVerifier hostKeys;
+  late final ConnectionManager connections;
+  late final MonitorService monitor;
+  late final DockerService docker;
+  late final WolService wol;
+  late final SystemdService systemd;
+  late final SftpService files;
+  late final MediaService media;
+  late final TransferManager transfers;
+  late final TerminalManager terminals;
+  late final DiscoveryService discovery;
+  late final SyncEngine syncEngine;
+  late final SyncService sync;
+
+  /// Google sign-in shared by sync and Calendar/Tasks (null: no client).
+  late final GoogleAuth? googleAuth;
+  late final GoogleDataService google;
+  final WeatherRepository weatherRepo;
+  late final WeatherService weather;
+  late final SharedSettings shared;
+  late final CompanionRepository companionRepo;
+  late final CompanionService companion;
+  late final HomeRepository homeRepo;
+  late final HomeService home;
+  late final SceneRunner scenes;
+
+  /// Whether this device shows message notifications ([AppSettings.notifyHere]:
+  /// automatic = phones yes, tablets and computers no).
+  bool get ringsHere {
+    switch (settings.value.notifyHere) {
+      case 'on':
+        return true;
+      case 'off':
+        return false;
+    }
+    if (!(Platform.isAndroid || Platform.isIOS)) return false;
+    final view = PlatformDispatcher.instance.views.firstOrNull;
+    if (view == null) return false;
+    final size = view.physicalSize / view.devicePixelRatio;
+    return size.shortestSide < 600;
+  }
+
+  /// The situation the companion's rules look at.
+  CompanionContext companionContext(DateTime now) {
+    final today = MedicationRepository.dayOf(now);
+    final main = weather.main;
+    final health = <ServerHealth>[];
+    final drives = <DriveStatus>[];
+    for (final s in servers.all()) {
+      if (!s.monitoringEnabled) continue;
+      final info = connections.info(s.id);
+      final online = switch (info.status) {
+        ConnectionStatus.connected => true,
+        ConnectionStatus.unreachable || ConnectionStatus.failed => false,
+        _ => null,
+      };
+      health.add(ServerHealth(id: s.id, name: s.name, online: online, since: info.since));
+      final m = monitor.current(s.id).metrics;
+      if (online == true && m != null) {
+        for (final d in diskMetersFor(s, m)) {
+          if (!d.measured) continue;
+          drives.add(DriveStatus(serverId: s.id, serverName: s.name, label: d.label, mount: d.mount, connected: d.connected, percent: d.usage?.percent));
+        }
+      }
+    }
+    return CompanionContext(
+      now: now,
+      quiet: shared.quietHours,
+      medicines: medications.all(includeInactive: false),
+      dosesToday: medications.day(today).keys.toSet(),
+      forecast: main?.forecast,
+      placeId: main?.place.id,
+      placeName: main?.place.name,
+      rainAlerts: main?.place.rainAlerts ?? false,
+      calendarConnected: google.calendarConnected,
+      events: google.events(),
+      tasksConnected: google.tasksConnected,
+      tasks: google.openTasks(),
+      servers: health,
+      backups: backups.statuses(),
+      drives: drives,
+    );
+  }
+
+  Timer? _inventoryTimer;
+  Timer? _housekeepingTimer;
+  static const _uuid = Uuid();
+
+  void updateSettings(AppSettings s) {
+    final ringBefore = ringsHere;
+    s.save(settingsRepo);
+    settings.value = s;
+    if (ringsHere != ringBefore) unawaited(BackgroundCheck.update(ringsHere: ringsHere));
+  }
+
+  /// Starts monitoring and the slower background inventory refresh used by
+  /// the overview (Docker and systemd summaries).
+  void startBackground() {
+    monitor.start();
+    backups.start();
+    _inventoryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) => refreshInventories());
+    Timer(const Duration(seconds: 8), refreshInventories);
+  }
+
+  void pauseBackground() {
+    monitor.pause();
+  }
+
+  void resumeBackground() {
+    connections.resetBackoff();
+    monitor.resume();
+  }
+
+  /// Refreshes Docker and systemd listings of servers that are connected.
+  Future<void> refreshInventories() async {
+    for (final s in servers.all()) {
+      if (!s.monitoringEnabled) continue;
+      final c = connections.existing(s.id);
+      if (c == null || !c.isConnected) continue;
+      unawaited(docker.refresh(s).then((_) {}, onError: (Object e) => log.d('inventory', 'docker ${s.name}: $e')));
+      unawaited(systemd.refresh(s).then((_) {}, onError: (Object e) => log.d('inventory', 'systemd ${s.name}: $e')));
+    }
+  }
+
+  void _startHousekeeping() {
+    void run() {
+      try {
+        final n = activity.purge(Duration(days: settings.value.activityRetentionDays));
+        if (n > 0) log.i('app', 'Purged $n activity entries');
+      } catch (e) {
+        log.w('app', 'Housekeeping failed', e);
+      }
+    }
+
+    run();
+    _housekeepingTimer = Timer.periodic(const Duration(hours: 6), (_) => run());
+  }
+
+  // ---- server management ------------------------------------------------
+
+  ServerConfig newServer({
+    required String name,
+    required String host,
+    int port = 22,
+    required String username,
+    AuthMethod authMethod = AuthMethod.key,
+    String? keyId,
+    SudoMode sudoMode = SudoMode.none,
+    List<String> alternateAddresses = const [],
+    String? tailscaleNodeId,
+    String? tailscaleName,
+    String notes = '',
+    List<String> tags = const [],
+  }) {
+    final now = DateTime.now();
+    return ServerConfig(
+      id: _uuid.v4(),
+      name: name.trim(),
+      host: host.trim(),
+      port: port,
+      username: username.trim(),
+      authMethod: authMethod,
+      keyId: keyId,
+      sudoMode: sudoMode,
+      alternateAddresses: alternateAddresses,
+      tailscaleNodeId: tailscaleNodeId,
+      tailscaleName: tailscaleName,
+      notes: notes,
+      tags: tags,
+      sortOrder: servers.nextSortOrder(),
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  /// Every successful measurement of a server.
+  void _onSample(ServerConfig server, ServerMetrics metrics) {
+    // Remember newly found USB drives, so they keep their meter (and show
+    // "Not connected") when they are unplugged later.
+    final current = servers.get(server.id);
+    if (current == null) return;
+    final remember = metersToRemember(current, metrics);
+    if (remember != null) {
+      final updated = current.copyWith(diskMeters: remember);
+      servers.upsert(updated);
+      connections.serverUpdated(updated);
+      log.i('monitor', '${server.name}: meter added for ${remember.map((m) => m.mount).join(', ')}');
+    }
+  }
+
+  void saveServer(ServerConfig server, {bool isNew = false}) {
+    servers.upsert(server);
+    if (!isNew) connections.serverUpdated(server);
+    activity.record(
+      category: ActivityCategory.server,
+      action: isNew ? 'Server added' : 'Server updated',
+      outcome: ActivityOutcome.success,
+      server: server,
+      target: server.displayAddress,
+    );
+  }
+
+  Future<void> deleteServer(ServerConfig server, {bool viaSync = false}) async {
+    terminals.closeAllFor(server.id);
+    connections.remove(server.id);
+    monitor.forget(server.id);
+    servers.delete(server.id);
+    await credentials.deleteServerSecrets(server.id);
+    activity.record(
+      category: ActivityCategory.server,
+      action: 'Server removed',
+      outcome: ActivityOutcome.info,
+      server: server,
+      message: viaSync
+          ? 'Removed on another device (sync). Stored credentials, host key and history were deleted here too.'
+          : 'Stored credentials, host key and history for this server were deleted.',
+    );
+  }
+
+  void dispose() {
+    _inventoryTimer?.cancel();
+    _housekeepingTimer?.cancel();
+    unawaited(media.dispose());
+    sync.dispose();
+    monitor.dispose();
+    terminals.dispose();
+    wol.dispose();
+    weather.dispose();
+    google.dispose();
+    companion.dispose();
+    connections.dispose();
+    docker.dispose();
+    systemd.dispose();
+    backups.dispose();
+    home.dispose();
+    db.close();
+  }
+}

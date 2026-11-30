@@ -1,0 +1,172 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../services/companion/companion_models.dart';
+import '../../services/home/home_models.dart';
+import '../../services/weather/weather.dart';
+import '../../services/weather/weather_service.dart';
+import '../../state/providers.dart';
+import '../neon/neon.dart';
+import '../shell/app_shell.dart';
+import 'home_screen.dart';
+import 'scene_sheet.dart';
+import 'weather_screen.dart';
+
+/// "Good morning" for [hour].
+String greetingFor(int hour) {
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  if (hour >= 17 && hour < 22) return 'Good evening';
+  return 'Good night';
+}
+
+/// Top of the start page: greeting and date, the weather at the main place
+/// with the next rain, and what is coming up today.
+class TodayCard extends ConsumerWidget {
+  const TodayCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(liveTickProvider);
+    final services = ref.watch(servicesProvider);
+    final now = DateTime.now();
+    return ValueListenableBuilder<List<PlaceWeather>>(
+      valueListenable: services.weather.state,
+      builder: (context, places, _) {
+        final main = places.firstOrNull;
+        final f = main?.forecast;
+        final c = f?.current;
+        final rain = f == null ? null : rainLine(f);
+        final shell = ShellController.maybeOf(context);
+        return NeonCard(
+          color: Neon.load,
+          tint: 0.045,
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${greetingFor(now.hour)} · ${DateFormat('EEE d MMM').format(now)}', style: Neon.heading(context, size: 16)),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: shell == null ? null : () => shell.select(AppSection.weather),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: main == null
+                      ? Row(
+                          children: [
+                            const Icon(Icons.add_location_alt_outlined, size: 20, color: Neon.load),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text('Add your places to see the weather here', style: Neon.muted(context, size: 13))),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Icon(weatherIcon(c?.code, day: c?.isDay ?? true), size: 26, color: weatherColor(c?.code, day: c?.isDay ?? true)),
+                            const SizedBox(width: 10),
+                            Text(fmtTemp(c?.temperature), style: Neon.value(context, size: 22, weight: FontWeight.w600)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    f == null ? (main.error ?? 'Loading the forecast…') : '${WeatherCode.describe(c?.code)} · ${main.place.name}',
+                                    style: Neon.muted(context, size: 13),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (rain != null)
+                                    Text(rain, style: Neon.heading(context, size: 13, color: Neon.network), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+              ValueListenableBuilder<List<AppMessage>>(
+                valueListenable: services.companion.open,
+                builder: (context, open, _) {
+                  final waiting = open.where((m) => m.state == MessageState.active).toList();
+                  final next = services.companion.upcomingToday().firstOrNull;
+                  if (waiting.isEmpty && next == null) return const SizedBox.shrink();
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: shell == null ? null : () => shell.select(AppSection.messages),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        children: [
+                          Icon(waiting.isEmpty ? Icons.schedule : Icons.notifications_active_outlined, size: 18, color: waiting.any((m) => m.important) ? Neon.thermal : Neon.cyan),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              [
+                                if (waiting.isNotEmpty) '${waiting.length} reminder${waiting.length == 1 ? '' : 's'} waiting',
+                                if (next != null) 'Next: ${next.title} ${DateFormat.Hm().format(next.dueAt)}',
+                              ].join(' · '),
+                              style: Neon.muted(context, size: 13),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const _TodayExtras(),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Calendar and tasks, scenes and the Apple TV apps (when set up).
+class _TodayExtras extends ConsumerWidget {
+  const _TodayExtras();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final services = ref.watch(servicesProvider);
+    ref.watch(googleCacheTickProvider);
+    final hasScenes = (ref.watch(scenesProvider).value ?? const []).any((s) => s.enabled);
+    final g = services.google;
+    final now = DateTime.now();
+    final next = g.nextEvent();
+    final dayEnd = DateTime(now.year, now.month, now.day + 1);
+    final due = g.openTasks().where((t) => t.due != null && t.due!.isBefore(dayEnd)).length;
+    final parts = [
+      if (g.calendarConnected)
+        next == null
+            ? 'No upcoming events'
+            : 'Next: ${next.start.day == now.day ? DateFormat.Hm().format(next.start) : DateFormat('EEE HH:mm').format(next.start)} ${next.title}',
+      if (g.tasksConnected) due == 0 ? 'No tasks due today' : '$due task${due == 1 ? '' : 's'} due today',
+    ];
+    final home = services.home;
+    return ListenableBuilder(
+      listenable: Listenable.merge([home.status, home.tick]),
+      builder: (context, _) {
+        final tv = home.status.value.connected ? home.visibleDevices(kind: DeviceKind.appletv).firstOrNull : null;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (parts.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                const Icon(Icons.event_note_outlined, size: 18, color: Neon.cyan),
+                const SizedBox(width: 8),
+                Expanded(child: Text(parts.join(' · '), style: Neon.muted(context, size: 13), maxLines: 2, overflow: TextOverflow.ellipsis)),
+              ]),
+            ),
+          if (hasScenes) const Padding(padding: EdgeInsets.only(top: 10), child: SceneButtons(compact: true)),
+          if (tv != null) Padding(padding: const EdgeInsets.only(top: 8), child: AppleTvCard(device: tv, compact: true)),
+        ]);
+      },
+    );
+  }
+}

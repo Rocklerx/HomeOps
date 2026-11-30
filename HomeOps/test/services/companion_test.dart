@@ -1,0 +1,264 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homeops/data/companion_repository.dart';
+import 'package:homeops/data/database.dart';
+import 'package:homeops/data/medication_repository.dart';
+import 'package:homeops/services/companion/companion_engine.dart';
+import 'package:homeops/services/companion/companion_models.dart';
+import 'package:homeops/services/companion/companion_service.dart';
+import 'package:homeops/services/companion/notifier.dart';
+import 'package:homeops/services/weather/weather.dart';
+
+/// A day for the tests: Saturday 28 November 2026.
+DateTime at(int h, int m, {int day = 28}) => DateTime(2026, 11, day, h, m);
+
+class _World {
+  _World() : db = AppDatabase.inMemory() {
+    shared = SharedSettings(db);
+    repo = CompanionRepository(db, shared);
+    meds = MedicationRepository(db);
+    repo.ensureDefaults(now: at(6, 0));
+  }
+  final AppDatabase db;
+  late final SharedSettings shared;
+  late final CompanionRepository repo;
+  late final MedicationRepository meds;
+
+  CompanionContext ctx(DateTime now, {Forecast? forecast, List<ServerHealth> servers = const [], List<DriveStatus> drives = const []}) => CompanionContext(
+        now: now,
+        quiet: shared.quietHours,
+        medicines: meds.all(includeInactive: false),
+        dosesToday: meds.day(MedicationRepository.dayOf(now)).keys.toSet(),
+        forecast: forecast,
+        placeId: forecast == null ? null : 'p1',
+        placeName: 'Place A',
+        servers: servers,
+        drives: drives,
+      );
+
+  Map<String, AppMessage> existing(DateTime now) => {for (final m in repo.history(since: now.subtract(const Duration(days: 3)))) m.id: m};
+
+  /// Runs the rules once the way the service does (create + resolve).
+  CompanionDecision step(DateTime now, {Forecast? forecast, List<ServerHealth> servers = const [], List<DriveStatus> drives = const []}) {
+    final d = CompanionEngine.decide(repo.rules(), ctx(now, forecast: forecast, servers: servers, drives: drives), existing(now));
+    for (final p in d.create) {
+      repo.upsertMessage(p.toMessage(now));
+    }
+    for (final e in d.resolve.entries) {
+      repo.upsertMessage(repo.message(e.key)!.copyWith(state: MessageState.resolved, stateAt: now));
+    }
+    return d;
+  }
+}
+
+Forecast _rainAt(String start, {int chance = 80, bool rainingNow = false}) => Forecast.fromApi({
+      'utc_offset_seconds': DateTime(2026, 11, 28).timeZoneOffset.inSeconds,
+      'current': {'time': '2026-11-28T12:00', 'temperature_2m': 25, 'precipitation': rainingNow ? 1.0 : 0.0, 'weather_code': rainingNow ? 63 : 2, 'is_day': 1},
+      'minutely_15': {
+        'time': ['2026-11-28T12:00', '2026-11-28T12:15', '2026-11-28T12:30', '2026-11-28T12:45'],
+        'precipitation': [for (final t in ['12:00', '12:15', '12:30', '12:45']) t == start ? 1.5 : 0.0],
+        'precipitation_probability': [for (final t in ['12:00', '12:15', '12:30', '12:45']) t == start ? chance : 5],
+      },
+      'daily': {
+        'time': ['2026-11-28', '2026-11-29'],
+        'weather_code': [61, 3],
+        'temperature_2m_max': [31.0, 30.0],
+        'temperature_2m_min': [24.0, 23.0],
+        'precipitation_probability_max': [80, 10],
+      },
+    });
+
+void main() {
+  test('default rules are added once with fixed ids, and a deleted one stays deleted', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    final rules = w.repo.rules();
+    expect(rules.length, 13);
+    expect(rules.first.id, 'default.good_morning');
+    expect(rules.where((r) => r.important).map((r) => r.kind), containsAll([RuleKind.medicine, RuleKind.serverOffline, RuleKind.backup]));
+    w.repo.deleteRule('default.nice_day');
+    w.repo.ensureDefaults();
+    expect(w.repo.rule('default.nice_day'), isNull);
+    expect(w.repo.rules().length, 12);
+  });
+
+  test('quiet hours across midnight', () {
+    const q = QuietHours(start: '23:00', end: '07:00');
+    expect(q.contains(at(23, 30)), isTrue);
+    expect(q.contains(at(3, 0)), isTrue);
+    expect(q.contains(at(7, 0)), isFalse);
+    expect(q.contains(at(12, 0)), isFalse);
+    expect(q.endAfter(at(23, 30)), at(7, 0, day: 29));
+    expect(q.endAfter(at(3, 0)), at(7, 0));
+    expect(q.endAfter(at(12, 0)), at(12, 0));
+    expect(const QuietHours(enabled: false).contains(at(3, 0)), isFalse);
+  });
+
+  test('medicine reminder: only while a dose is open; logging it resolves the message', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    // No medicines: nothing.
+    expect(w.step(at(9, 31)).create, isEmpty);
+    final m = w.meds.create(name: 'Medicine A', dose: '1 tablet', slots: [DoseSlot.morning]);
+    final d = w.step(at(9, 31));
+    expect(d.create.single.key, 'default.medicine_morning:20261128:0930');
+    expect(d.create.single.body, 'Medicine A · 1 tablet');
+    expect(d.create.single.important, isTrue);
+    expect(d.create.single.repeatMinutes, 15);
+    // The same minute again: no second message.
+    expect(w.step(at(9, 32)).create, isEmpty);
+    // The dose is logged (on any device): the message is resolved.
+    w.meds.logDose(m.id, DoseSlot.morning, at: at(9, 40));
+    final after = w.step(at(9, 41));
+    expect(after.resolve.keys, ['default.medicine_morning:20261128:0930']);
+    expect(w.repo.open(), isEmpty);
+  });
+
+  test('"Done" on a medicine notification logs the open doses of that slot', () async {
+    final w = _World();
+    addTearDown(w.db.close);
+    final a = w.meds.create(name: 'A', slots: [DoseSlot.night]);
+    final b = w.meds.create(name: 'B', slots: [DoseSlot.night]);
+    w.meds.logDose(a.id, DoseSlot.night, at: at(21, 0));
+    w.step(at(21, 31));
+    String medicineKey() => w.repo.open().where((m) => m.kind == RuleKind.medicine).single.id;
+    final key = medicineKey();
+    await applyNoteAction(w.repo, w.meds, key, NoteActions.done, at(21, 35));
+    final today = w.meds.day('2026-11-28');
+    expect(today.keys, containsAll([DoseEntry.entryId(a.id, '2026-11-28', DoseSlot.night), DoseEntry.entryId(b.id, '2026-11-28', DoseSlot.night)]));
+    expect(today[DoseEntry.entryId(a.id, '2026-11-28', DoseSlot.night)]!.takenAt, at(21, 0), reason: 'already logged doses keep their time');
+    expect(w.repo.message(key)!.state, MessageState.done);
+    // Snooze and skip.
+    w.step(at(21, 31, day: 29));
+    final next = medicineKey();
+    final until = await applyNoteAction(w.repo, w.meds, next, NoteActions.snooze, at(21, 40, day: 29));
+    expect(until, at(21, 50, day: 29));
+    expect(w.repo.message(next)!.state, MessageState.snoozed);
+    final woke = CompanionEngine.decide(w.repo.rules(), w.ctx(at(21, 51, day: 29)), w.existing(at(21, 51, day: 29)));
+    expect(woke.wake.single.id, next, reason: 'a snoozed message rings again');
+  });
+
+  test('a message at a set time appears once, only near its time, with the morning summary', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    final f = _rainAt('12:30');
+    final d = w.step(at(7, 31), forecast: f);
+    final morning = d.create.where((p) => p.rule.id == 'default.good_morning').single;
+    expect(morning.title, 'Good morning');
+    expect(morning.body, contains('31° / 24°'));
+    expect(w.step(at(7, 40), forecast: f).create.where((p) => p.rule.id == 'default.good_morning'), isEmpty);
+    // Opening the app at 10:00 does not show an old "Good morning".
+    final w2 = _World();
+    addTearDown(w2.db.close);
+    expect(w2.step(at(10, 0)).create.where((p) => p.rule.id == 'default.good_morning'), isEmpty);
+  });
+
+  test('take a break: every two hours inside the window, on weekdays only', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    final breaks = w.repo.rule('default.break')!;
+    final monday = DateTime(2026, 11, 30);
+    final planned = CompanionEngine.plan([breaks], w.ctx(monday), monday, DateTime(2026, 11, 30, 23, 59));
+    expect(planned.map((p) => p.dueAt.hour), [12, 14, 16, 18]);
+    expect(CompanionEngine.plan([breaks], w.ctx(at(0, 0)), at(0, 0), at(23, 59)), isEmpty, reason: 'Saturday');
+  });
+
+  test('rain: one message per rain spell, resolved when it rains or the rain is gone', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    final f = _rainAt('12:30');
+    final d = w.step(at(12, 5), forecast: f);
+    final rain = d.create.where((p) => p.rule.kind == RuleKind.rain).single;
+    expect(rain.title, 'Rain is expected soon');
+    expect(rain.body, 'Place A: 80 % from about 12:30, about 1.5 mm');
+    expect(w.step(at(12, 6), forecast: f).create.where((p) => p.rule.kind == RuleKind.rain), isEmpty, reason: 'same spell');
+    // It starts raining: the warning is no longer needed.
+    final raining = w.step(at(12, 31), forecast: _rainAt('12:30', rainingNow: true));
+    expect(raining.resolve.keys.single, startsWith('rain:p1:'));
+    // A new spell within three hours does not ring again.
+    expect(w.step(at(12, 40), forecast: _rainAt('12:45')).create.where((p) => p.rule.kind == RuleKind.rain), isEmpty);
+    // Below the chance asked for: nothing.
+    final w2 = _World();
+    addTearDown(w2.db.close);
+    expect(w2.step(at(12, 5), forecast: _rainAt('12:30', chance: 40)).create.where((p) => p.rule.kind == RuleKind.rain), isEmpty);
+  });
+
+  test('server offline: after 10 minutes, merged, never when nothing is reachable, resolved when back', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    ServerHealth s(String id, bool? online, {DateTime? since}) => ServerHealth(id: id, name: id.toUpperCase(), online: online, since: since);
+    // Offline for 5 minutes: not yet.
+    expect(w.step(at(13, 45), servers: [s('a', true), s('c1', false, since: at(13, 40))]).create, isEmpty);
+    final d = w.step(at(13, 51), servers: [s('a', true), s('c1', false, since: at(13, 40))]);
+    final msg = d.create.single;
+    expect(msg.title, 'C1 is offline');
+    expect(msg.body, 'C1 · since 13:40');
+    expect(msg.important, isTrue);
+    // A second server goes down: one message for both replaces the first.
+    final two = w.step(at(14, 10), servers: [s('a', false, since: at(13, 58)), s('b', true), s('c1', false, since: at(13, 40))]);
+    expect(two.create.single.title, '2 servers are offline');
+    expect(two.resolve.keys.single, msg.key);
+    // Every server unreachable: this device is offline, no alarm.
+    final none = w.step(at(14, 30), servers: [s('a', false, since: at(13, 58)), s('b', false, since: at(14, 15)), s('c1', false, since: at(13, 40))]);
+    expect(none.create, isEmpty);
+    expect(none.resolve, isNotEmpty);
+    // Back online.
+    w.step(at(14, 40), servers: [s('a', false, since: at(13, 58)), s('b', true), s('c1', true)]);
+    final back = w.step(at(15, 0), servers: [s('a', true), s('b', true), s('c1', true)]);
+    expect(back.resolve.values, contains('Back online'));
+    expect(w.repo.open(), isEmpty);
+  });
+
+  test('external drive: not connected and nearly full, once a day, resolved when fine again', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    DriveStatus d(bool connected, [double? pct]) => DriveStatus(serverId: 's2', serverName: 'storage', label: 'External HDD', mount: '/mnt/hdd', connected: connected, percent: pct);
+    final nc = w.step(at(10, 0), drives: [d(false)]);
+    expect(nc.create.single.title, 'External HDD is not connected');
+    expect(w.step(at(11, 0), drives: [d(false)]).create, isEmpty);
+    expect(w.step(at(11, 5), drives: [d(true, 40)]).resolve.values.single, 'Connected again');
+    expect(w.step(at(11, 10), drives: [d(true, 93)]).create.single.title, 'External HDD is 93 % full');
+  });
+
+  test('the service plans system notifications ahead, with repeats and quiet hours', () async {
+    final w = _World();
+    addTearDown(w.db.close);
+    w.meds.create(name: 'Medicine A', slots: [DoseSlot.morning]);
+    // Move "Good morning" into the quiet hours: it waits until 07:00.
+    w.repo.upsertRule(w.repo.rule('default.good_morning')!.copyWith(times: ['06:30']));
+    var now = at(5, 0);
+    final n = SilentNotifier();
+    final s = CompanionService(db: w.db, repo: w.repo, meds: w.meds, context: (t) => w.ctx(t), ringHere: () => true, notifier: n, clock: () => now);
+    addTearDown(s.dispose);
+    await s.run();
+    final morning = n.planned.where((x) => x.key.startsWith('default.good_morning:20261128')).single;
+    expect(morning.at, at(7, 0), reason: 'quiet hours end at 07:00');
+    expect(n.planned.where((x) => x.key.startsWith('default.good_morning:20261129')).single.at, at(7, 0, day: 29), reason: '36 hours ahead');
+    final med = n.planned.where((x) => x.key == 'default.medicine_morning:20261128:0930').toList();
+    expect(med.first.at, at(9, 30));
+    expect(med.length, 9, reason: 'first + 8 repeats every 15 minutes');
+    expect(med.last.at, at(11, 30));
+    expect(med.every((x) => x.private), isTrue, reason: 'medicine names are hidden on the lock screen');
+    // A device that does not ring plans nothing.
+    final quiet = SilentNotifier();
+    final t = CompanionService(db: w.db, repo: w.repo, meds: w.meds, context: (t) => w.ctx(t), ringHere: () => false, notifier: quiet, clock: () => now);
+    addTearDown(t.dispose);
+    await t.run();
+    expect(quiet.planned, isEmpty);
+    expect(quiet.shown, isEmpty);
+    // At 09:31 the message exists; answering Done removes the reminder.
+    now = at(9, 31);
+    await s.run();
+    final key = w.repo.open().single.id;
+    await s.answer(key, NoteActions.done);
+    expect(n.cancelled, contains(key));
+    expect(w.repo.open(), isEmpty);
+    expect(n.planned.where((x) => x.key == key), isEmpty);
+  });
+
+  test('notification numbers are stable and positive', () {
+    expect(AppMessage.notificationIdFor('a'), AppMessage.notificationIdFor('a'));
+    expect(AppMessage.notificationIdFor('a'), isNot(AppMessage.notificationIdFor('b')));
+    expect(AppMessage.notificationIdFor('default.medicine_morning:20261128:0930'), greaterThan(0));
+    expect(noteIds('x').toSet().length, maxRepeats + 1);
+  });
+}

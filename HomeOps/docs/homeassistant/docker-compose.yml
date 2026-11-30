@@ -1,0 +1,26 @@
+# Home Assistant for HomeOps, on C1. Step-by-step: docs/SETUP_1.3.md, part 2.
+#
+# Who can reach it (your decision "option A", 28 Nov 2026):
+#   - devices on the home Wi-Fi / LAN, and devices in your Tailscale tailnet,
+#     through port 8123 on C1;
+#   - NOT the internet: never forward port 8123 (or any port) on the router.
+#   After the first start set, in Home Assistant, Settings > System > Network >
+#   HTTP server > Listen addresses = 0.0.0.0 (IPv4 only, so a public IPv6
+#   address of C1 is never used), and turn on "Enable IP banning".
+#   Home Assistant's own login always stays on.
+#
+# Host networking: the Apple TV integration finds the Apple TV by multicast
+# (mDNS), which does not pass Docker's bridge network. With host networking
+# Docker publishes no ports; Home Assistant's listen addresses above decide.
+#
+# This file contains no password or token. Not privileged: no USB or
+# Bluetooth devices are needed.
+services:
+  homeassistant:
+    container_name: homeassistant
+    image: ghcr.io/home-assistant/home-assistant:stable
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./config:/config
+      - /etc/localtime:/etc/localtime:ro

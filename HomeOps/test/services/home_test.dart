@@ -1,0 +1,373 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homeops/data/companion_repository.dart';
+import 'package:homeops/data/database.dart';
+import 'package:homeops/data/home_repository.dart';
+import 'package:homeops/data/secret_store.dart';
+import 'package:homeops/services/app_services.dart';
+import 'package:homeops/services/home/ha_client.dart';
+import 'package:homeops/services/home/home_models.dart';
+import 'package:homeops/services/home/home_service.dart';
+import 'package:homeops/services/home/scene_runner.dart';
+import 'package:homeops/services/sync/sync_crypto.dart';
+import 'package:homeops/services/sync/sync_store.dart';
+
+import '../support/fake_ha.dart';
+
+class _Host implements SceneHost {
+  bool night = false;
+  final pages = <String>[];
+  @override
+  bool get nightMode => night;
+  @override
+  Future<void> setNightMode(bool on) async => night = on;
+  @override
+  void showPage(String page) => pages.add(page);
+}
+
+Future<void> _until(bool Function() ok, {Duration max = const Duration(seconds: 5)}) async {
+  final end = DateTime.now().add(max);
+  while (!ok()) {
+    if (DateTime.now().isAfter(end)) throw TimeoutException('condition not met');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+void main() {
+  late FakeHomeAssistant ha;
+  late AppDatabase db;
+  late MemorySecretStore secrets;
+  late SharedSettings shared;
+  late HomeRepository repo;
+  late HomeService home;
+
+  setUp(() async {
+    ha = FakeHomeAssistant()..addHome();
+    await ha.start();
+    db = AppDatabase.inMemory();
+    secrets = MemorySecretStore();
+    shared = SharedSettings(db);
+    repo = HomeRepository(db, shared);
+    home = HomeService(db: db, secrets: secrets, shared: shared, repo: repo, confirmTimeout: const Duration(milliseconds: 800), appTimeout: const Duration(milliseconds: 800));
+  });
+
+  tearDown(() async {
+    home.dispose();
+    await ha.stop();
+    db.close();
+  });
+
+  Future<void> connect() async {
+    // Home Wi-Fi address is dead (nothing listens on port 9), Tailscale works.
+    await home.configure(home: '127.0.0.1:9', tailscale: ha.base.toString(), token: 'test-token');
+    await _until(() => home.status.value.connected);
+  }
+
+  void pick() {
+    var i = 0;
+    for (final e in ['switch.socket_1', 'switch.socket_2', 'switch.socket_3', 'switch.socket_4', 'light.bulb', 'media_player.echo_1', 'media_player.apple_tv']) {
+      repo.saveDevice(HomeDevice(entityId: e, kind: HomeDevice.guessKind(e, home.entity(e)?.attributes ?? const {}), sortOrder: i++));
+    }
+  }
+
+  group('Home Assistant connection', () {
+    test('addresses are normalised; port 8123 is the default', () {
+      expect(HomeService.parseAddress('192.168.1.20').toString(), 'http://192.168.1.20:8123');
+      expect(HomeService.parseAddress('http://c1:8123/').toString(), 'http://c1:8123');
+      expect(HomeService.parseAddress('https://c1.tail.ts.net').toString(), 'https://c1.tail.ts.net');
+      expect(HomeService.parseAddress('ftp://x'), isNull);
+      expect(HomeService.parseAddress(''), isNull);
+      expect(HaConnection.websocketUrl(Uri.parse('https://c1.tail.ts.net')).toString(), 'wss://c1.tail.ts.net/api/websocket');
+    });
+
+    test('connects through the address that answers, reads states and the user', () async {
+      await connect();
+      final st = home.status.value;
+      expect(st.via, 'Tailscale');
+      expect(st.haVersion, '2026.11.2');
+      expect(st.user, 'homeops');
+      expect(st.admin, isFalse);
+      expect(home.entity('switch.socket_1')!.isOn, isTrue);
+      expect(await secrets.read(SecretKeys.homeAssistantToken), 'test-token');
+      expect(shared.get(HomeService.tailscaleUrlKey), ha.base.toString());
+    });
+
+    test('when both addresses answer, the encrypted Tailscale one is used', () async {
+      await home.configure(home: '127.0.0.1:${ha.port}', tailscale: 'localhost:${ha.port}', token: 'test-token');
+      await _until(() => home.status.value.connected);
+      expect(home.status.value.via, 'Tailscale');
+    });
+
+    test('home Wi-Fi is used when Tailscale does not answer', () async {
+      await home.configure(home: '127.0.0.1:${ha.port}', tailscale: '127.0.0.1:9', token: 'test-token');
+      await _until(() => home.status.value.connected);
+      expect(home.status.value.via, 'home Wi-Fi');
+    });
+
+    test('a wrong token is refused and not retried', () async {
+      await home.configure(home: '', tailscale: ha.base.toString(), token: 'wrong');
+      await _until(() => home.status.value.phase == HomePhase.authFailed);
+      expect(home.status.value.error, contains('refused the token'));
+    });
+
+    test('test() reports every address without saving anything', () async {
+      final r = await home.test(home: '127.0.0.1:9', tailscale: ha.base.toString(), token: 'test-token');
+      expect(r, hasLength(2));
+      expect(r[0].ok, isFalse);
+      expect(r[1].ok, isTrue);
+      expect(r[1].entities, greaterThan(8));
+      expect(shared.get(HomeService.homeUrlKey), isNull);
+      expect(await secrets.read(SecretKeys.homeAssistantToken), isNull);
+    });
+
+    test('live states: a change in Home Assistant shows at once', () async {
+      await connect();
+      ha.put('switch.socket_3', 'on');
+      await _until(() => home.entity('switch.socket_3')!.isOn);
+    });
+
+    test('reconnects after Home Assistant restarted', () async {
+      await connect();
+      await ha.dropConnections();
+      await _until(() => home.status.value.phase == HomePhase.offline);
+      await _until(() => home.status.value.connected, max: const Duration(seconds: 12));
+    });
+  });
+
+  group('confirmed actions', () {
+    test('switching shows success only after the device reported it', () async {
+      await connect();
+      final f = home.setPower('switch.socket_2', true);
+      await _until(() => home.op('switch.socket_2')?.pending ?? false);
+      expect(home.entity('switch.socket_2')!.isOff, isTrue, reason: 'nothing optimistic');
+      final r = await f;
+      expect(r.outcome, OpOutcome.confirmed);
+      expect(home.entity('switch.socket_2')!.isOn, isTrue);
+      expect(ha.calls.last['service'], 'turn_on');
+      expect(ha.calls.last['domain'], 'switch');
+    });
+
+    test('a device that does not answer is "not confirmed"', () async {
+      await connect();
+      ha.deaf.add('switch.socket_4');
+      final r = await home.setPower('switch.socket_4', true);
+      expect(r.outcome, OpOutcome.notConfirmed);
+      expect(r.message, contains('check the device'));
+      expect(home.entity('switch.socket_4')!.isOff, isTrue);
+    });
+
+    test('already in that state: no command, confirmed by the current state', () async {
+      await connect();
+      final before = ha.calls.length;
+      final r = await home.setPower('switch.socket_1', true);
+      expect(r.ok, isTrue);
+      expect(ha.calls.length, before);
+    });
+
+    test('an unavailable device is never shown as switched', () async {
+      await connect();
+      ha.put('switch.socket_3', 'unavailable');
+      await _until(() => home.entity('switch.socket_3')!.unavailable);
+      ha.deaf.add('switch.socket_3');
+      final r = await home.setPower('switch.socket_3', true);
+      expect(r.ok, isFalse);
+    });
+
+    test('light brightness and warm colour', () async {
+      await connect();
+      final r = await home.setLight('light.bulb', level: 20, color: 'warm');
+      expect(r.ok, isTrue);
+      expect(home.entity('light.bulb')!.brightnessPct, 20);
+      final data = (ha.calls.last['service_data']! as Map).cast<String, Object?>();
+      expect(data['brightness_pct'], 20);
+      expect(data['color_temp_kelvin'], 2700);
+    });
+
+    test('Apple TV: wakes it, opens the app, confirmed only by the reported app', () async {
+      await connect();
+      final r = await home.launchApp('media_player.apple_tv', 'Neptune');
+      expect(r.ok, isTrue, reason: r.message);
+      expect(r.message, contains('Neptune is open'));
+      expect(home.entity('media_player.apple_tv')!.appName, 'Neptune');
+      expect(ha.calls.map((c) => c['service']), containsAllInOrder(['turn_on', 'select_source']));
+    });
+
+    test('Apple TV that does not confirm', () async {
+      await connect();
+      ha.put('media_player.apple_tv', 'idle');
+      await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
+      ha.deaf.add('media_player.apple_tv');
+      final r = await home.launchApp('media_player.apple_tv', 'YouTube');
+      expect(r.outcome, OpOutcome.notConfirmed);
+      expect(r.message, contains('did not confirm'));
+    });
+
+    test('Echo pause confirmed by its state', () async {
+      await connect();
+      final r = await home.media('media_player.echo_1', 'pause');
+      expect(r.ok, isTrue);
+      expect(home.entity('media_player.echo_1')!.paused, isTrue);
+    });
+
+    test('switching several: essential devices stay on', () async {
+      await connect();
+      pick();
+      repo.saveDevice(repo.device('switch.socket_1')!.copyWith(essential: true));
+      final r = await home.setMany(['switch.socket_1', 'light.bulb'], false);
+      expect(r['switch.socket_1']!.outcome, OpOutcome.skipped);
+      expect(r['light.bulb']!.ok, isTrue);
+      expect(home.entity('switch.socket_1')!.isOn, isTrue);
+    });
+  });
+
+  group('devices', () {
+    test('kinds are guessed from Home Assistant', () {
+      expect(HomeDevice.guessKind('switch.x', const {}), DeviceKind.socket);
+      expect(HomeDevice.guessKind('light.x', const {}), DeviceKind.light);
+      expect(HomeDevice.guessKind('media_player.living_room', const {'friendly_name': 'Living room Apple TV'}), DeviceKind.appletv);
+      expect(HomeDevice.guessKind('media_player.kitchen', const {'friendly_name': 'Kitchen Echo'}), DeviceKind.echo);
+      expect(HomeDevice.guessKind('media_player.tv', const {'friendly_name': 'TV'}), DeviceKind.media);
+    });
+
+    test('device settings and groups are stored', () {
+      repo.saveDevice(const HomeDevice(entityId: 'media_player.echo_1', name: 'Kitchen', kind: DeviceKind.echo, extra: {'ping': 'binary_sensor.echo_1_ping'}));
+      final d = repo.device('media_player.echo_1')!;
+      expect(d.name, 'Kitchen');
+      expect(d.ping, 'binary_sensor.echo_1_ping');
+      final g = repo.saveGroup(name: 'Sockets', entities: ['switch.socket_1', 'switch.socket_2']);
+      expect(repo.groups().single.entities, ['switch.socket_1', 'switch.socket_2']);
+      repo.removeGroup(g.id);
+      expect(repo.groups(), isEmpty);
+    });
+
+    test('default scenes are added once; a deleted one stays deleted', () {
+      repo.ensureDefaultScenes();
+      expect(repo.scenes().map((s) => s.id), ['good-morning', 'movie-time', 'good-night', 'away']);
+      expect(repo.scene('good-night')!.confirm, isTrue);
+      expect(repo.scene('away')!.confirm, isTrue);
+      expect(repo.scene('good-morning')!.confirm, isFalse);
+      repo.removeScene('away');
+      repo.ensureDefaultScenes();
+      expect(repo.scene('away'), isNull);
+    });
+
+    test('scene steps survive a round trip', () {
+      final s = Scene.defaults()[1];
+      repo.saveScene(s);
+      final back = repo.scene(s.id)!;
+      expect(back.stepsJson, s.stepsJson);
+      expect(back.steps[1].label, 'TV socket');
+      expect(back.steps[2].app, 'Neptune');
+    });
+  });
+
+  group('scenes', () {
+    test('plan: essential devices are skipped, asking devices make it ask', () async {
+      await connect();
+      pick();
+      repo.saveDevice(repo.device('switch.socket_1')!.copyWith(essential: true));
+      repo.saveDevice(repo.device('switch.socket_2')!.copyWith(confirmOff: true));
+      final plan = SceneRunner(home).plan(Scene.defaults()[2]); // Good night
+      final s1 = plan.items.firstWhere((i) => i.entityId == 'switch.socket_1');
+      expect(s1.state, ItemState.skipped);
+      expect(s1.message, contains('Essential'));
+      expect(plan.asks, ['Socket 2']);
+      expect(plan.needsConfirmation, isTrue);
+      expect(plan.items.where((i) => i.entityId == 'light.bulb').single.label, 'Switch off Bulb');
+    });
+
+    test('plan: a step without its device is shown as not set up', () async {
+      await connect();
+      pick();
+      final plan = SceneRunner(home).plan(Scene.defaults()[1]); // Movie time
+      final tv = plan.items.firstWhere((i) => i.step.label == 'TV socket');
+      expect(tv.state, ItemState.skipped);
+      expect(tv.message, contains('Choose the TV socket'));
+    });
+
+    test('Good night runs, every step confirmed, red night mode, night clock; Undo restores', () async {
+      await connect();
+      pick();
+      final runner = SceneRunner(home);
+      final host = _Host();
+      final run = SceneRun(runner.plan(Scene.defaults()[2]));
+      await runner.run(run, host);
+      expect(run.done, isTrue);
+      expect(run.items.where((i) => i.device).every((i) => i.state == ItemState.confirmed), isTrue, reason: run.summary);
+      expect(home.entity('light.bulb')!.isOff, isTrue);
+      expect(home.entity('switch.socket_1')!.isOff, isTrue);
+      expect(host.night, isTrue);
+      expect(host.pages, ['night_clock']);
+      expect(run.summary, startsWith('All'));
+      expect(run.canUndo, isTrue);
+      await runner.undo(run, host);
+      expect(run.undone, isTrue);
+      expect(home.entity('light.bulb')!.isOn, isTrue);
+      expect(home.entity('light.bulb')!.brightnessPct, 80);
+      expect(home.entity('switch.socket_1')!.isOn, isTrue);
+      expect(host.night, isFalse);
+    });
+
+    test('the end result names the steps that did not complete', () async {
+      await connect();
+      pick();
+      ha.deaf.add('switch.socket_1');
+      final runner = SceneRunner(home);
+      final run = SceneRun(runner.plan(Scene.defaults()[3])); // Away
+      await runner.run(run, _Host());
+      expect(run.items.firstWhere((i) => i.entityId == 'switch.socket_1').state, ItemState.notConfirmed);
+      expect(run.summary, contains('did not complete'));
+      expect(run.summary, contains('Socket 1'));
+    });
+
+    test('Undo is offered for 30 seconds only', () async {
+      await connect();
+      pick();
+      var now = DateTime(2026, 11, 28, 22, 30);
+      final runner = SceneRunner(home);
+      final run = SceneRun(runner.plan(Scene.defaults()[3]), clock: () => now);
+      await runner.run(run, _Host());
+      expect(run.canUndo, isTrue);
+      now = now.add(const Duration(seconds: 31));
+      expect(run.canUndo, isFalse);
+    });
+
+    test('devices, scenes, addresses and the token reach the other device (sync)', () async {
+      // No Home Assistant reachable in this test.
+      Future<HaConnection> offline(Uri u, String t, {Duration timeout = const Duration(seconds: 1)}) async => throw const HaException('offline');
+      final a = AppServices.forTesting(secrets: MemorySecretStore(), haConnector: offline);
+      final b = AppServices.forTesting(secrets: MemorySecretStore(), haConnector: offline);
+      addTearDown(() {
+        a.dispose();
+        b.dispose();
+      });
+      final store = MemorySyncStore();
+      final key = Uint8List.fromList(SyncCrypto.randomBytes(32));
+      a.homeRepo.saveDevice(const HomeDevice(entityId: 'switch.socket_1', name: 'TV socket', kind: DeviceKind.socket, essential: true, extra: {'note': 'x'}));
+      a.homeRepo.ensureDefaultScenes();
+      await a.home.configure(home: '192.0.2.10:8123', tailscale: '', token: 'secret-token');
+      await a.syncEngine.run(store, key: key, deviceId: 'aaaaaaaa-0000-4000-8000-000000000001', deviceName: 'Phone', platform: 'test');
+      await b.syncEngine.run(store, key: key, deviceId: 'bbbbbbbb-0000-4000-8000-000000000002', deviceName: 'PC', platform: 'test');
+      final d = b.homeRepo.device('switch.socket_1')!;
+      expect(d.name, 'TV socket');
+      expect(d.essential, isTrue);
+      expect(d.extra['note'], 'x');
+      expect(b.homeRepo.scenes().map((s) => s.id), contains('good-night'));
+      expect(b.home.homeUrl, '192.0.2.10:8123');
+      expect(await b.secrets.read(SecretKeys.homeAssistantToken), 'secret-token');
+    });
+
+    test('without Home Assistant, HomeOps steps still run and device steps fail clearly', () async {
+      repo.saveDevice(const HomeDevice(entityId: 'light.bulb', kind: DeviceKind.light));
+      final runner = SceneRunner(home);
+      final host = _Host();
+      final run = SceneRun(runner.plan(Scene.defaults()[0])); // Good morning
+      await runner.run(run, host);
+      expect(run.items.firstWhere((i) => i.entityId == 'light.bulb').state, ItemState.failed);
+      expect(host.pages, ['morning']);
+      expect(run.summary, contains('did not complete'));
+    });
+  });
+}

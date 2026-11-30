@@ -1,0 +1,53 @@
+# Collects the built packages into releases\ and writes SHA256SUMS.txt.
+# Run after scripts\build_windows.bat, scripts\package_windows.ps1 and
+# scripts\build_android.bat.
+$ErrorActionPreference = 'Stop'
+$proj = Split-Path -Parent $PSScriptRoot
+$releases = Join-Path $proj 'releases'
+$version = (Select-String -Path (Join-Path $proj 'pubspec.yaml') -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+New-Item -ItemType Directory -Force -Path $releases | Out-Null
+
+$apk = Join-Path $proj 'build\app\outputs\flutter-apk\app-release.apk'
+if (Test-Path $apk) {
+  # The release APK is ARM-only; an APK with x86_64 code is the emulator
+  # test build (scripts\build_android.bat x64test) and must not be released.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [IO.Compression.ZipFile]::OpenRead($apk)
+  $abis = @($zip.Entries | Where-Object { $_.FullName -like 'lib/*/*.so' } | ForEach-Object { $_.FullName.Split('/')[1] } | Select-Object -Unique)
+  $zip.Dispose()
+  if ($abis -contains 'x86_64' -or $abis -notcontains 'arm64-v8a' -or $abis -notcontains 'armeabi-v7a') {
+    Write-Output "APK has CPU parts: $($abis -join ', ') - expected arm64-v8a + armeabi-v7a only. Run scripts\build_android.bat (release) again."
+    exit 1
+  }
+  Copy-Item $apk (Join-Path $releases 'HomeOps-Android.apk') -Force
+  Write-Output "APK copied ($($abis -join ', '))"
+} else {
+  Write-Output "APK not found at $apk (skipped)"
+}
+
+# Setup guide and the Home Assistant compose file (1.3), next to the packages.
+$extra = [ordered]@{
+  'docs\SETUP_1.3.md'                     = 'SETUP_1.3.md'
+  'docs\CONNECT_HOME_DEVICES.md'          = 'CONNECT_HOME_DEVICES.md'
+  'docs\homeassistant\docker-compose.yml' = 'homeassistant-docker-compose.yml'
+}
+foreach ($k in $extra.Keys) {
+  $src = Join-Path $proj $k
+  if (Test-Path $src) { Copy-Item $src (Join-Path $releases $extra[$k]) -Force; Write-Output "copied $($extra[$k])" }
+}
+
+$files = @(
+  "HomeOps-Windows-$version-Setup.exe",
+  "HomeOps-Windows-$version-portable.zip",
+  'HomeOps-Android.apk'
+) | Where-Object { Test-Path (Join-Path $releases $_) }
+
+$lines = foreach ($f in $files) {
+  $h = (Get-FileHash -Algorithm SHA256 (Join-Path $releases $f)).Hash.ToLower()
+  "$h  $f"
+}
+# sha256sum-compatible format: "<hash>  <file>" (check with: sha256sum -c SHA256SUMS.txt)
+$lines | Out-File -Encoding ascii (Join-Path $releases 'SHA256SUMS.txt')
+$lines | ForEach-Object { Write-Output $_ }
+Get-ChildItem $releases | ForEach-Object { Write-Output ('{0,12:N0}  {1}' -f $_.Length, $_.Name) }
+Write-Output 'MAKE_RELEASE_OK'

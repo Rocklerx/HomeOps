@@ -1,0 +1,172 @@
+# Completion checklist
+
+Status per requirement of the HomeOps specification.
+
+- **Done**: implemented and verified by automated tests or by running the build.
+- **Done (not auto-tested)**: implemented; checked by reading/using it, but no automated test.
+- **Partial**: works with stated limits.
+- **Blocked**: needs something that is not available on the development PC.
+
+## Deliverables
+
+| Item | Status | Evidence |
+|---|---|---|
+| Windows installer | Done | `releases/HomeOps-Windows-1.3.1-Setup.exe` (1.3.1): built and packaged. Not test-installed: since 29 Nov the owner's own HomeOps is installed and in use on the development PC, and the test would replace it and delete its data. 1.3.0's installer was test-installed, started and uninstalled cleanly on 28 Nov |
+| Windows executable (portable) | Done | `releases/HomeOps-Windows-1.3.1-portable.zip`; built. Not started on the development PC (it would open the owner's data and contact his servers); covered by the automated tests |
+| Android APK | Done | `releases/HomeOps-Android.apk` (1.3.1, ARM only): signed with the release key and verified (versionCode 7, no x86_64 code). An x86_64 build of the same code was tested through the app's screens on the Android 11 emulator, installed over 1.3.0 (1.0.1 also on Android 9; the Android 9 emulator image no longer boots on this PC). The owner uses 1.0.x to 1.3.0 on his devices |
+| iOS IPA | Blocked | Needs a Mac with Xcode and an Apple developer account; project prepared, steps in `docs/BUILDING.md` |
+| Release folder with notes, version, SHA-256 checksums, install instructions | Done | `releases/` |
+| Development log and checklist | Done | `DEVELOPMENT_LOG.md`, this file |
+
+## Architecture constraints
+
+| Requirement | Status | Notes |
+|---|---|---|
+| No HomeOps server, backend, cloud service | Done | The app is self-contained; it only opens SSH connections to your servers (and, if you configure them, the Tailscale API and, since 1.2.0, your own Google Drive for the end-to-end encrypted sync) |
+| Nothing installed on servers (no agent, daemon, container, database) | Done | Only standard tools already on the server are used (`sh`, `/proc`, `df`, `docker`, `systemctl`, `journalctl`, `sftp-server`) |
+| Direct SSH/SFTP over LAN or Tailscale | Done | Integration tests against OpenSSH 9.6 |
+| Local SQLite persistence | Done | Database tests |
+| Devices work independently | Done | Each device has its own database and secure storage and works offline; since 1.2.0 an optional end-to-end encrypted Google Drive sync (owner's request) |
+
+## Servers and discovery
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Not limited to three servers | Done | Any number of servers |
+| Never assume servers are online | Done | Integration test stops sshd: offline detected, cached data shown, reconnect works |
+| Multiple addresses, last good address first | Done | Integration test (failing primary, working alternate) |
+| Identity kept across IP changes (Tailscale identity, host key) | Done | Unit test: same key on a new address is trusted; discovery matches by node id and host key |
+| Discovery read-only, nothing trusted automatically | Done | Probe reads the host key without logging in (integration test) |
+| No assumption of Tailscale API access | Done | Desktop uses the local client; mobile asks for a read-only token or OAuth client |
+| Tailscale and mDNS discovery against real networks | Partial | Parsers tested with captured JSON; no live tailnet or mDNS test |
+
+## Monitoring
+
+| Requirement | Status | Notes |
+|---|---|---|
+| CPU, memory, storage, network, hardware, uptime | Done | Integration test cross-checks with server tools |
+| Temperatures | Partial | Parsed from hwmon/thermal; tested with sample data only (the lab has no sensors) |
+| History charts | Done | Stored in SQLite, downsampled (database test); charts in the UI |
+| No fabricated values | Done | Missing values shown as unknown; unit tests for missing sensors and missing fields |
+| Light load on servers | Done | One shell process per poll, 15 s default interval, shared connection |
+
+## Docker
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Start, stop, restart, inspect, logs, refresh | Done | Integration tests |
+| Verify the real state after every action | Done | `docker inspect` after each action (integration test checks it independently) |
+| No unrestricted Docker socket, no public Docker API | Done | docker CLI over SSH only |
+| Validated input | Done | Ids must come from the server's listing (integration test) |
+
+## systemd
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Start, stop, restart, enable, disable, status, logs | Done | Integration tests, each action verified |
+| No arbitrary commands from unvalidated input | Done | Unit names only from the server's listing, fixed verbs (integration test) |
+| Clear messages without rights / wrong sudo password | Done | Integration tests |
+| Narrow sudoers rules (systemctl only) | Not supported | Privileged commands run as `sudo sh -c`, so full sudo is needed (documented) |
+
+## Added in 1.1.0 (owner requests, 27 Nov 2026)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Wake-on-LAN, homeserver and homeserver2 waking each other | Done (tested against the lab; not yet on the real servers) | Relay over SSH through a server on the same network (same router), plus a direct packet from the device; details detected automatically |
+| Open a container's web page in the device's browser | Done (unit tested; Open button to be tried on the real servers) | Published ports, host networking, shared networks (Gluetun), Homepage/Traefik/Caddy labels, own address |
+| Smaller Android APK | Done | ARM only (arm64-v8a + armeabi-v7a), 47.0 MB instead of 71.9 MB; checked that no x86_64 code is inside |
+| Open videos in VLC or another player | Done in 1.2.0 | See below |
+
+## Added in 1.2.0 (owner requests, 27-28 Nov 2026)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Play videos in VLC / an external player, APK size kept | Done | Stream from the server through a loopback-only link; no player inside the app (APK size unchanged by it). Stream server unit tests, lab test over SFTP, emulator run with VLC for Android |
+| Task Manager OG-style metrics "to the glow level" | Done | Neon panels, glowing LED meters, oscilloscope graphs with markers and gaps, per-thread grid; own drawings and a free (OFL) font, no TMOG assets or name in the app |
+| Start page ideas b-f (server cards, app launcher, needs attention, quick actions, instant start) | Done | Start page with cached data shown at once |
+| All-red night mode | Done | Colour modes incl. red; one colour filter for the whole app |
+| Medicine log: morning/night logging widget and history, no alarms | Done | Start-page card, 30-day history, medicines list; the owner's medicines are entered in the app, not in the code |
+| Sync all devices with a Google account, passwords and SSH keys included | Done (tested with a fake Google; needs the owner's sign-in on real devices) | Google Drive app folder, end-to-end encrypted with a sync passphrase |
+| No money | Done | Google Drive API, Google sign-in in testing mode, VLC and the Michroma font are free |
+
+## Added in 1.2.1 (owner requests, 28 Nov 2026)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| TMOG font only on the metrics (summary, server metrics, usage graphs) | Done | `NeonCard(metric: true)` for Summary, the dashboard's metric panels and the graph cards; widget test checks the font of a metric and a normal card |
+| The rest of the UI in Apple's San Francisco (SF Pro) | Done, with Inter on Windows/Android | SF Pro is used on iOS/macOS (system font). Apple's licence forbids putting SF in Windows or Android apps, so they use Inter (free, OFL), the closest free match, with Apple-like letter spacing. Unit test per platform |
+| Liquid Glass bottom bar / sidebar like iOS | Done | Own glass drawing (blur, tint, rim, sliding selection drop); content scrolls under the phone bar; floating glass sidebar; glass More page. Widget tests (buttons, selection, padding under the bar); emulator screenshots |
+
+## Added in 1.3.0 (owner requests, 28 Nov 2026; plan `docs/PLAN_1.3.md`)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| 1. Meter for the external HDD on homeserver2 | Done | `/mnt/hdd` gets an "External HDD" meter automatically (USB drives once seen), "Not connected" when unplugged; Storage → Meters. Unit tests; not seen on the owner's server yet |
+| 2. Liquid Glass like iOS 27 + transparency setting | Done | Own refraction shader (Impeller), Clear…Tinted slider, Reduce transparency, blur fallback (Android 9). Pixel test with Impeller; emulator screenshots on Android 11. The Android 9 emulator image no longer boots on this PC, so the blur fallback was not seen on a device |
+| 3. Apps grouped by server | Done | Foldable groups, offline dimmed, Wake up |
+| 4. Medicine log without scrolling | Done | Today + medicine first on phones/portrait |
+| 5. Companion: messages and reminders, Done/Snooze/Skip, history, important reminders that stay, quiet hours, no repeats | Done | 13 default rules; notifications on the phone; background check every 30 min on Android. Unit tests with a movable clock |
+| 6. Weather: now, hourly, rain chance and amount, daily, rain notifications | Done | Open-Meteo (free); tested with recorded answers |
+| 7. Echo (online, now playing, controls where supported) and HomeMate sockets/bulb (real state, green/red, unavailable, groups, scenes; success only when confirmed) | Done, needs the owner's Home Assistant | Through Home Assistant (Alexa Devices, Ping, Tuya via Smart Life). Tested against a stand-in Home Assistant; `SETUP_1.3.md` |
+| 8. Apple TV: availability, current app, quick launch Neptune / YouTube / Netflix, clear feedback, no false claims | Done, needs the owner's Home Assistant | Buttons only for apps the Apple TV reports; "open" only after it reported the app |
+| 9. Scenes Good morning / Movie time / Good night / Away, respecting safety and confirmation settings | Done | Essential and ask-before-off devices, Good night and Away ask first, per-step confirmation, Undo 30 s, night clock, morning view |
+| Google Calendar and Tasks (for the companion) | Done, needs the owner's Google Cloud step | Read only (`calendar.events.readonly`, `tasks.readonly`); tested with recorded-style answers |
+| Backup checks (for "Your backup failed") | Done | Read-only discovery and checks, OK/Running/Failed/Overdue/Unknown; not run against the owner's backups |
+| No money | Done | Home Assistant, Smart Life, Open-Meteo, Google APIs in testing mode are free |
+
+## Added in 1.3.1 (owner's feedback on 1.3.0, 29 Nov 2026)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| 1. Settings grouped into tabs (less scrolling) | Done | Display · Accounts · Servers · Security · About; all five fit across a phone. Widget test; emulator: tabs 216 px each on a 1080 px screen |
+| 2. Slide along the phone tab bar; open the item where the finger is lifted (also after touch and hold) | Done | Glass drop follows the finger, a tick per item, opens on release; tap unchanged. Widget tests; emulator: slide Overview → Servers and hold + slide Overview → Home |
+| 3. "Reduce transparency" was still see-through; Clear showed a still reflection instead of what is behind the bar | Fixed | Solid colour when reduced; the shader's OpenGL ES flip (wrong since Flutter 3.47) is only used where still needed; Clear has no blur. Impeller pixel test for a bar at the bottom; emulator (OpenGL ES) measurement: bar changes with the page (8.7 vs 10.7), reduced bar does not (0) |
+| 4. Step-by-step procedure to connect the home devices | Done | `CONNECT_HOME_DEVICES.md` (Home Assistant on C1, Smart Life, Echos, Apple TV, checks, fixes); `SETUP_1.3.md` corrected (Tuya user code) |
+| 5. Free iPhone app through GitHub | Explained | GitHub Actions builds an unsigned iOS app on a free macOS runner; Sideloadly signs and installs it with a free Apple ID (renew every 7 days). Not set up yet: needs the owner's decision (repository, PC with iTunes) |
+
+## Terminal
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Real PTY shell | Done | Integration test (`/dev/pts`, Ctrl+C, UTF-8, resize) |
+| Tabs | Done | Integration test (two tabs on one connection) |
+| Resizing | Done | Integration test (`stty size`) |
+| Copy and paste, full screen | Done (not auto-tested) | Implemented in the terminal screen; multi-line paste asks for confirmation |
+
+## Files (SFTP)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Browse, create, rename, copy, move, delete, permissions, search | Done | Integration test |
+| Large files streamed, with cancellation | Done | 48 MiB SHA-256 round trip; cancel leaves no partial files |
+| Overwrite and delete confirmations | Done (not auto-tested) | Confirmation dialogs in the UI; the services refuse to overwrite unless told to (integration test) |
+| Warnings for system paths | Done | Unit tests; protected top-level folders cannot be deleted (integration test) |
+| Text editing | Done | Atomic save, permissions kept, conflict detection, CRLF kept, binary refused |
+
+## Navigation and UI
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Desktop sidebar: Overview, Servers, Services, Docker, Terminal, Files, Monitoring, Activity, Settings | Done | Widget test |
+| Mobile: Overview, Home, Servers, Services, More (since 1.3) | Done | Widget test (glass tab bar since 1.2.1) |
+| Server tabs: Overview, Hardware, Storage, Network, Backups (1.3), Services, Docker, Terminal, Files | Done | `ServerTab` in `server_detail_screen.dart` |
+| Status never by colour alone | Done | Icon + text label everywhere (widget test checks the labels) |
+
+## Security
+
+| Requirement | Status | Notes |
+|---|---|---|
+| OS secure storage for credentials | Done | DPAPI / Android Keystore / iOS Keychain via flutter_secure_storage |
+| Host key approval on first use, changed keys blocked | Done | Unit, widget and integration tests |
+| No plaintext credentials in SQLite or logs | Done | Database and security tests; test log scanned for the lab passwords |
+| Local activity log | Done | Connection, security, Docker, service and file events |
+| sudo password never on the command line | Done | Integration test checks `ps` output |
+| Android app data excluded from backups | Done | `allowBackup=false` and data extraction rules |
+
+## Testing
+
+| Requirement | Status | Notes |
+|---|---|---|
+| Mock servers or controlled test environment | Done | Disposable WSL lab (`testlab/`) |
+| No claims of real-server testing | Done | Your servers were not contacted (stated in `docs/TESTING.md`) |
+| Tests passed / failed reported | Done | 1.3.1: 295 passed, 0 failed, 2 skipped (Impeller-only pixel tests, passed separately); 1.3.0: 290 passed, 0 failed, 1 skipped (Impeller-only pixel test, passed separately) (`docs/TESTING.md`) |

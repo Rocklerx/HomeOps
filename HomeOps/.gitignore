@@ -1,0 +1,71 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# ---- HomeOps ---------------------------------------------------------------
+# Secrets and machine-specific files: never committed.
+/android/key.properties
+/android/local.properties
+*.jks
+*.keystore
+*.p12
+google-defines.json
+.env
+# Release binaries are published as GitHub releases, not stored in git.
+/releases/*.exe
+/releases/*.zip
+/releases/*.apk
+/releases/*.ipa
+# Working notes of the development PC (its setup and the owner's answers).
+/HOMEOPS_PROJECT_LOG.txt
+/docs/PLAN_1.3.md
+/docs/NEXUS_REQUIREMENTS.md
+/docs/test-reports/
+# One-off helpers for moving the toolchain on the development PC.
+/tool/move_toolchain*.ps1
+/tool/toolchain_exec_to_c.ps1

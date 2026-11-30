@@ -1,0 +1,153 @@
+# Development log
+
+Chronological record of the HomeOps 1.0.0 build on the development PC
+(a Windows 11 laptop without administrator rights, Developer Mode off,
+about 7-16 GB free disk space).
+
+## 1. Environment
+
+- No Flutter, Dart, Visual Studio or Android SDK was installed. Available:
+  JDK 25, Python 3.13, Git, adb, WSL 2.
+- The user account cannot elevate, so nothing could be installed
+  system-wide. Everything was set up in a private toolchain folder
+  (`%USERPROFILE%\homeops-toolchain`).
+- Flutter 3.50.1 (Dart 3.14.0) was installed with a sparse, shallow git
+  clone to save disk space.
+
+## 2. Toolchain workarounds
+
+| Problem | Resolution |
+|---|---|
+| `flutter pub get` failed: "Building with plugins requires symlink support" (Developer Mode off, error 1314) | Patched `flutter_tools` to create directory junctions instead of symlinks for plugin links |
+| No Visual Studio, cannot install it | Portable MSVC 14.44 + Windows SDK 26100 (portable-msvc.py), CMake, Ninja, a `vswhere` stand-in, and a Ninja-based build script (`scripts\build_windows.bat`) |
+| `flutter_secure_storage_windows` needs `atlstr.h` | Added the ATL package to the portable MSVC |
+| Ninja: `flutter_windows.dll.lib` "missing and no known rule to make it" | Build `flutter_assemble` first; drop the stale `unpack_windows` stamp after Flutter regenerates its ephemeral folder |
+| Android SDK licence prompt could not be answered through a cmd pipe | Feed the answers from a file (`sdkmanager --licenses < yes.txt`) |
+| Inno Setup site not reachable by DNS from this network | Official installer from the Inno Setup GitHub release, SHA-256 checked, installed in portable mode |
+
+The Android SDK licences were accepted on your behalf as part of installing
+the SDK, which is a normal step of building any Android app.
+
+## 3. Test environment
+
+- Real servers were not touched. Instead a separate WSL 2 distribution,
+  `HomeOpsTestLab`, was created from the official Ubuntu Base 24.04.5 image
+  (SHA-256 verified) with OpenSSH 9.6, systemd, Docker 29, three test users,
+  a demo systemd unit and three demo containers. The user's own WSL
+  distributions were not modified.
+- Real command output (`/proc`, `df`, `docker ps/inspect/stats`,
+  `systemctl`) was captured from the lab as fixtures for the parser tests.
+- During development the lab's sshd and the demo web container were
+  re-bound from all interfaces to `127.0.0.1` because the lab uses weak test
+  passwords.
+
+## 4. Decisions
+
+| Topic | Choice | Reason |
+|---|---|---|
+| UI toolkit | Flutter 3.50 with `material_ui` | One code base for Windows, Android and iOS |
+| SSH | dartssh2 4.2 | Pure Dart, supports PTY shells, SFTP, Ed25519/RSA/ECDSA keys |
+| Terminal | xterm.dart 4.0 | Full VT emulation, alternate screen, selection |
+| Database | `sqlite3` 3.9 with hand-written repositories | No code generation; works on all three platforms |
+| Secrets | flutter_secure_storage 11 | DPAPI / Android Keystore / iOS Keychain |
+| State | Riverpod 3 | Simple provider overrides for tests |
+| Navigation | One navigator per section | Keeps each section's place when switching |
+| Docker | `docker` CLI over SSH | No socket forwarding; works with the user's existing permissions |
+| Monitoring | One `/proc` + `/sys` shell script per poll on the shared connection | No agent; minimal load |
+| Host keys | Trust on first use with explicit approval; changed keys blocked | Required by the specification |
+| sudo | Password on stdin (`sudo -S`) | Never visible in process lists or logs |
+| Fonts | JetBrains Mono bundled (OFL); Michroma (OFL) for metric titles; Inter 4.1 (OFL) as the interface font on Windows/Android, the system SF Pro on iOS/macOS (1.2.1) | No network font loading. SF Pro may not be embedded in non-Apple apps (Apple's licence), so it is not bundled |
+| Liquid Glass (1.2.1) | Own `BackdropFilter` glass, no package | Small, no dependency; the phone bar blurs the page that scrolls under it, the sidebar only tints (cheaper; only a still background is behind it) |
+| Windows installer | Inno Setup, per-user | Installs without administrator rights |
+
+## 5. Bugs found by testing and fixed
+
+| Found by | Problem | Fix |
+|---|---|---|
+| Lab fixtures | Docker `inspect` template failed with "map has no entry for key Health" for containers without a health check | Template uses `index .State "Health"` |
+| Lab fixtures | Monitoring script error on systems without a device tree; WSL internal mounts listed as disks | Guarded the read; filtered WSL mounts |
+| Unit tests | `Validators.isHost` accepted strings like `999.1.1.1.1.` | Digit-and-dot strings must be valid IPv4 |
+| Integration tests | **Docker and systemd refresh never completed**: `whenComplete(() => _inFlight.remove(key))` returned the in-flight future itself, so the future waited for itself | Callback no longer returns the removed future |
+| Integration tests | SFTP transfers ran at about 0.7 MB/s | dartssh2 preferred AES-GCM, which is very slow in Dart; HomeOps now prefers chacha20-poly1305 (about 14-18 MB/s measured) |
+| Widget tests | App shell used Riverpod `ref` in `dispose()` (error when the app is torn down) | Services kept in a field |
+| Widget tests | Drop-down fields could overflow on phone-width screens | `isExpanded` and ellipsis |
+| Review | Live Docker log follow did not use sudo for servers with "sudo with password" | Password passed on stdin as for other commands |
+| Android emulator, app UI (1.0.0) | Mobile manifest lacked a Wi-Fi multicast lock, so mDNS replies were dropped | `homeops/multicast` method channel holds a `WifiManager.MulticastLock` while browsing |
+| Android emulator, app UI (1.0.0) | **Terminal repeated fast-typed characters** (`whoami` arrived as `whhohoami`). xterm 4.0.0's input widget diffs each platform update against a fixed base text and then resets it; a key that reaches the platform before the reset is sent again. Reproduced in a widget test | `TerminalTextInput` (own soft-keyboard client on Flutter's delta model) plus `TerminalView(hardwareKeyboardOnly: true)`; fixed in 1.0.1 |
+| Code review of the same screen | Ctrl/Alt latched on the extra-keys bar did not apply to soft-keyboard letters | Applied to the next soft-keyboard character (`applyTerminalModifiers`) |
+| Windows UI test through window messages (1.0.1) | Text that arrives without a key press (input methods, emoji picker) was dropped: the Windows engine refused the text-input client ("view ID is null") | The client passes `viewId` of its window |
+| APK check before release (1.1.0) | The "ARM-only" APK still contained `lib/x86_64/libdartjni.so`: the Flutter Gradle plugin fills `abiFilters` with all of its CPU types, so the jni plugin's library was packaged for x86_64 | `android/app/build.gradle.kts` replaces the list with the CPU types given to `flutter build apk --target-platform`; `make_release.ps1` refuses an APK with x86_64 code |
+| Widget tests (1.2.0) | The row of five LED meters on the server dashboard overflowed by 2 px with wide digits; long medicine names overflowed their chip | Meters share the width and shrink their labels; chip text is ellipsized |
+| Design review (1.2.0) | On Android, HomeOps can be frozen in the background while the user signs in to Google in the browser, so the one-time redirect would wait | The streaming notification service also keeps HomeOps awake while it waits for the Google sign-in |
+| Build (1.3.0) | flutter_local_notifications 23 compiles against Android SDK 37; `sdkmanager` found no `platforms;android-37` | Since API 37 the platform packages carry a minor version: installed `platforms;android-37.0` |
+| Code review (1.3.0) | Right after a start, before any server was checked, the server-offline rule closed open "offline" messages as "back online" | No server checked yet = no news; open messages stay |
+| Code review (1.3.0) | Two devices that see the same server go offline at slightly different times would each create a message | A device reuses the open message for the same servers |
+| Code review (1.3.0) | With both Home Assistant addresses answering, the unencrypted home Wi-Fi one could win the race | Tailscale is preferred when it answers within 1.5 s |
+| Android emulator, app UI (1.3.0) | The device tiles on the Home page were one merged block for screen readers: a single socket could not be switched with TalkBack (nor by the test). The bell's name was only the badge number ("1") | Each tile is one button "Socket 2, OFF[, essential][, Switching on… / On (confirmed)]"; the bell says "1 message waiting" (widget test) |
+| Widget test (1.3.0) | The whole sidebar was missing from the screen-reader tree (the pages' route barriers hid what was drawn before them; also in 1.2.1), and the icon-only sidebar had no names | The page area is its own semantics container; sidebar items are buttons with name and selected state |
+| Widget test (1.3.0) | "All sockets: 2 of 4 on [On] [Off]" overflowed the Devices heading by 39 px on a 420-point phone | Moved under the heading; wraps |
+| Lab test, full run (1.3.0) | A socket write error that arrived after a connection ended (closed while a keep-alive was written) surfaced as an unhandled error ("test failed after it had already completed"; the same test passed when run again) | The SSH socket's end is handled and logged (`connection_manager.dart`) |
+| Android emulator, app UI (1.3.0) | After Undo ("Undone: everything is back as before"), closing the Good night sheet still opened the night clock | The page a scene asks for opens when its sheet closes, but not after Undo; a page asked for after the sheet was hidden opens at once (widget test) |
+| Owner on his phone (1.3.0) | Liquid Glass at Clear showed a still "reflection" instead of what passes behind the bar. Flutter 3.47 made Impeller's OpenGL ES backend store pictures top-down; the shader still flipped them on OpenGL ES, so the bar showed the top of the screen, mirrored. The pixel test missed it: its glass sat in the vertical middle (where a mirror looks the same) and the test PC does not draw with OpenGL ES | The flip is only used where `IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED` is not defined (Flutter's guard for releases that still need it). New pixel test with the bar near the bottom; on the OpenGL ES emulator the bar now changes with the page behind it (screenshots compared) |
+| Owner (1.3.0) | "Reduce transparency" left the bar about 25 % see-through at the top (a gradient from 75 % to 94 % opacity) | One opaque colour (widget test) |
+| Widget test (1.3.1) | The new Settings tabs went off the right edge of a narrow phone with large text | On phones the five tabs share the width and their labels shrink |
+| Test scripts (1.3.1) | Since 29 November the owner uses HomeOps on this PC. The Windows smoke test would start a test build on his data (and so monitor his servers); the installer test would replace his installation and then delete `%APPDATA%\HomeOps`, his data | Both now skip when his HomeOps is installed, running or has data on the PC. Found before any harm: the smoke test only failed to start because his HomeOps was open, and the installer test had not run yet |
+| Toolchain (1.3.1) | `git grep` in the Flutter SDK (a partial clone) began downloading every missing file from GitHub | Stopped within a minute (C: unchanged). The Flutter clone is never searched with git; its files on disk are searched instead |
+
+## 6. Test results
+
+See [docs/TESTING.md](docs/TESTING.md): 1.3.1: 297 automated tests, 295
+passing and 2 skipped (pixel tests of the glass shader that need the
+Impeller renderer; they pass with `--enable-impeller`), including 44
+integration tests against the lab, the stream server for "Play in VLC", the
+sync encryption (with the RFC 9106 Argon2id test vector), sync between two
+simulated devices, Google sign-in, Drive, Calendar and Tasks against local
+stand-ins, the companion rules with a movable clock, Home Assistant against a
+stand-in (confirmed actions, scenes, Undo), the backup checks, the medicine
+log and the neon screens.
+
+## 7. Version 1.3.0 (28 November 2026)
+
+- Built from the owner's 9 requests and the approved plan
+  (`docs/PLAN_1.3.md`, decisions D1-D14).
+- Packages added: flutter_local_notifications 23.0.4, timezone 0.11.2,
+  workmanager 0.10.10 (all free). Android needed core library desugaring
+  and compile SDK 37.
+- Smart home through Home Assistant (free) because HomeMate, Alexa and the
+  Apple TV have no public interface HomeOps could use; HomeMate devices
+  must move to Smart Life for Home Assistant's Tuya integration.
+- Rejected: third-party Liquid Glass packages (own shader instead), the
+  "exact alarm" permission (inexact scheduled notifications are enough),
+  Alexa routines for the sockets (no real state), Home Assistant reachable
+  from the internet.
+- The real Home Assistant, Echo, Apple TV, HomeMate devices, Google
+  Calendar/Tasks and the owner's backups could not be used from this PC;
+  they were replaced by stand-ins in the tests.
+- On 28 November at 20:50 the USB drive D: stalled under the emulator's
+  disk writes ("Delayed Write Failed"). Since then the emulator's writable
+  disks are put on C: and deleted after each run.
+- 1.3 was tested on the Android 11 emulator only. The Android 9 emulator
+  image stopped booting on this PC: it restarts before Android loads
+  because its first stage cannot find the `/vendor` disk. That happened
+  with and without the size option and without the extra cache disk. The
+  Fire HD 10 Plus (Android 9) is the first Android 9 test of 1.3.
+
+## 7a. Version 1.3.1 (30 November 2026)
+
+- The owner's feedback on 1.3.0: Settings in five tabs; sliding along the
+  phone tab bar (the item under the finger opens when it is lifted, also
+  after touch and hold); the Liquid Glass fixes above; a click by click
+  guide for the smart home (`docs/CONNECT_HOME_DEVICES.md`); an explanation
+  of a free iPhone build (GitHub Actions + Sideloadly, not set up yet).
+- No new packages, no database change.
+- The Windows build is no longer started on the development PC (the
+  owner's own HomeOps and data are there now); it is covered by the
+  automated tests and by the build itself.
+
+## 8. Builds
+
+- Windows: release build with the portable toolchain, packaged as a per-user
+  Inno Setup installer and a portable zip.
+- Android: see the release notes for the APK build and signing details.
+- iOS: not built; requires a Mac with Xcode and an Apple developer account
+  (steps in [docs/BUILDING.md](docs/BUILDING.md)).

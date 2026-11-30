@@ -1,0 +1,91 @@
+name: homeops
+description: "HomeOps - an agentless homelab management client (SSH/SFTP) for Windows, Android and iOS."
+publish_to: 'none'
+
+# Keep in sync with lib/core/app_info.dart (verified by test/app_info_test.dart).
+version: 1.3.1+7
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+  # Connectivity
+  dartssh2: ^4.2.0
+  pinenacl: ^0.6.0
+  http: ^1.6.0
+  multicast_dns: ^0.3.3+1
+
+  # Terminal emulation
+  xterm: ^4.0.0
+
+  # Persistence and secrets
+  sqlite3: ^3.9.2
+  flutter_secure_storage: ^11.2.0
+  path_provider: ^2.1.6
+
+  # State management
+  flutter_riverpod: ^3.5.0
+
+  # End-to-end encryption of the Google Drive sync (Argon2id key derivation;
+  # already used by dartssh2, so it adds no size).
+  pointycastle: ^4.0.0
+
+  # Files
+  file_picker: ^13.4.1
+  share_plus: ^13.3.1
+
+  # Opening container web pages in the device's browser
+  url_launcher: ^6.3.1
+
+  # Utilities
+  collection: ^1.19.1
+  crypto: ^3.0.8
+  intl: ^0.20.3
+  path: ^1.9.1
+  uuid: ^4.6.0
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
+  workmanager: ^0.10.10
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # Liquid Glass refraction (used where Impeller runs it; else blur).
+  shaders:
+    - shaders/liquid_glass.frag
+  assets:
+    - assets/fonts/OFL.txt
+    - assets/fonts/Michroma-OFL.txt
+    - assets/fonts/Inter-OFL.txt
+    - assets/images/
+  fonts:
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+    # Wide geometric face, only for the titles of metric panels
+    # (SIL Open Font License).
+    - family: Michroma
+      fonts:
+        - asset: assets/fonts/Michroma-Regular.ttf
+    # Interface font on Windows and Android (Inter 4.1, SIL Open Font
+    # License). Apple's San Francisco may only be used on Apple systems, so
+    # iOS and macOS use their own system font (SF Pro) instead.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

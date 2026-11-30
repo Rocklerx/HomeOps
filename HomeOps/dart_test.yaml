@@ -1,0 +1,5 @@
+# Tests tagged "lab" talk to the local HomeOpsTestLab WSL distribution
+# (see testlab/README.md). They are skipped when the lab is not reachable.
+tags:
+  lab:
+    timeout: 2x

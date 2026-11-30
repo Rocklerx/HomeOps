@@ -1,0 +1,80 @@
+# Builds the HomeOps iPhone app on a GitHub-hosted Mac (free for public
+# repositories) WITHOUT code signing. The result is an unsigned .ipa; sign
+# and install it with your own free Apple ID, for example with Sideloadly
+# (see HomeOps/releases/INSTALL.md, "iPhone").
+#
+# Runs when the app's code changes on main, or by hand: Actions tab ->
+# "iPhone app (unsigned)" -> Run workflow.
+name: iPhone app (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'HomeOps/lib/**'
+      - 'HomeOps/ios/**'
+      - 'HomeOps/assets/**'
+      - 'HomeOps/shaders/**'
+      - 'HomeOps/pubspec.yaml'
+      - 'HomeOps/pubspec.lock'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: HomeOps
+    env:
+      FLUTTER_VERSION: '3.50.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git flutter
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version || true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build (no code signing)
+        # No Google sign-in settings are passed: they are not stored on
+        # GitHub, so Google Drive sync is off in this build.
+        run: flutter build ios --release --no-codesign
+
+      - name: Make the unsigned IPA
+        run: |
+          version="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
+          rm -rf dist && mkdir -p dist/Payload
+          cp -R build/ios/iphoneos/Runner.app dist/Payload/
+          (cd dist && zip -qry "HomeOps-iOS-${version}-unsigned.ipa" Payload && rm -rf Payload)
+          ls -l dist
+          shasum -a 256 dist/*.ipa | tee dist/SHA256SUM.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HomeOps-iOS-unsigned
+          path: |
+            HomeOps/dist/*.ipa
+            HomeOps/dist/SHA256SUM.txt
+          if-no-files-found: error
+          retention-days: 90

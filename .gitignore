@@ -1,0 +1,4 @@
+# Workspace files of the development PC (assistant instructions, editor
+# settings with local paths). Not part of the public HomeOps repository.
+.kiro/
+.vscode/

@@ -1,0 +1,158 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'core/app_info.dart';
+import 'data/app_settings.dart';
+import 'models/host_key.dart';
+import 'services/app_services.dart';
+import 'services/companion/companion_models.dart';
+import 'ui/screens/messages_screen.dart';
+import 'state/providers.dart';
+import 'ui/neon/glass.dart';
+import 'ui/neon/neon.dart';
+import 'ui/shell/app_shell.dart';
+import 'ui/theme.dart';
+import 'ui/widgets/host_key_dialog.dart';
+
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+final GlobalKey<ScaffoldMessengerState> rootMessengerKey = GlobalKey<ScaffoldMessengerState>(debugLabel: 'messenger');
+
+class HomeOpsApp extends ConsumerStatefulWidget {
+  const HomeOpsApp({super.key});
+
+  @override
+  ConsumerState<HomeOpsApp> createState() => _HomeOpsAppState();
+}
+
+class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
+  late final AppLifecycleListener _lifecycle;
+  // Kept in a field: Riverpod's ref must not be used in dispose().
+  late final AppServices _services;
+  Future<HostKeyDecision>? _openPrompt;
+  StreamSubscription<AppMessage>? _fresh;
+
+  @override
+  void initState() {
+    super.initState();
+    final services = _services = ref.read(servicesProvider);
+    // A new message while HomeOps is in front is shown at the bottom.
+    _fresh = services.companion.fresh.listen((m) {
+      rootMessengerKey.currentState?.showSnackBar(SnackBar(
+        content: Text(m.body.isEmpty ? m.title : '${m.title} · ${m.body}', maxLines: 2, overflow: TextOverflow.ellipsis),
+        duration: Duration(seconds: m.important ? 10 : 5),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () => rootNavigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => const MessagesScreen())),
+        ),
+      ));
+    });
+    // Host key prompts from user-initiated connections are shown as dialogs.
+    services.connections.promptHandler = (prompt) {
+      final ctx = rootNavigatorKey.currentContext;
+      if (ctx == null) return Future.value(HostKeyDecision.reject);
+      // Never stack two prompts: wait for the open one first.
+      final previous = _openPrompt;
+      final next = () async {
+        if (previous != null) await previous;
+        final c = rootNavigatorKey.currentContext;
+        if (c == null || !c.mounted) return HostKeyDecision.reject;
+        return showHostKeyDialog(c, prompt);
+      }();
+      _openPrompt = next;
+      return next;
+    };
+    _lifecycle = AppLifecycleListener(
+      onPause: () {
+        _services.companion.foreground = false;
+        final mobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+        if (mobile || !_services.settings.value.monitorInBackground) _services.pauseBackground();
+        // The Home Assistant connection is opened again on return.
+        if (mobile) _services.home.pause();
+      },
+      onResume: () {
+        _services.companion.foreground = true;
+        _services.resumeBackground();
+        _services.sync.onResume();
+        _services.home.resume();
+        _services.google.onResume();
+        unawaited(_services.weather.refresh());
+        unawaited(_services.companion.run());
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_fresh?.cancel());
+    _lifecycle.dispose();
+    _services.connections.promptHandler = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(settingsProvider);
+    return MaterialApp(
+      title: AppInfo.name,
+      debugShowCheckedModeBanner: false,
+      navigatorKey: rootNavigatorKey,
+      scaffoldMessengerKey: rootMessengerKey,
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: switch (settings.themeMode) {
+        AppThemeMode.dark => ThemeMode.dark,
+        AppThemeMode.light => ThemeMode.light,
+        AppThemeMode.system => ThemeMode.system,
+      },
+      // Bridges ThemeData to dependencies that still use package:flutter/material.dart.
+      // The colour mode (green/amber/blue/white/red night) recolours the whole
+      // rendered app by brightness, like a monochrome screen.
+      builder: (context, child) {
+        final bridged = GlassStyle(
+          tint: settings.glassTint,
+          reduce: settings.reduceTransparency,
+          // ignore: deprecated_member_use
+          child: MaterialUiCompatibilityBridge(child: child!),
+        );
+        final filter = Phosphor.parse(settings.phosphor).filter;
+        return filter == null ? bridged : ColorFiltered(colorFilter: filter, child: bridged);
+      },
+      home: const AppShell(),
+    );
+  }
+}
+
+/// Minimal app shown when the local database cannot be opened.
+class StartupErrorApp extends StatelessWidget {
+  const StartupErrorApp({super.key, required this.error});
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 48, color: AppColors.danger),
+                const SizedBox(height: 16),
+                const Text('HomeOps could not start', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                SelectableText('$error', textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

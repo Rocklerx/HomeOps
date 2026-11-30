@@ -1,0 +1,132 @@
+# Building HomeOps
+
+The app is one Flutter project. Version and build number come from
+`pubspec.yaml` (`version: 1.0.0+1`).
+
+Required for every platform: Flutter 3.50.x (stable, Dart 3.14) and
+`flutter pub get`.
+
+## Windows
+
+### With Visual Studio 2022 (normal setup)
+
+Install Visual Studio 2022 with the "Desktop development with C++" workload
+(it includes the ATL headers that `flutter_secure_storage` needs), then:
+
+```
+flutter build windows --release
+```
+
+The app is written to `build\windows\x64\runner\Release\`.
+
+### Without Visual Studio (how the release in `releases/` was built)
+
+The development PC has no administrator rights, so Visual Studio could not be
+installed. The release was built with a portable toolchain instead:
+
+- MSVC 14.44 and Windows SDK 26100 downloaded with
+  [portable-msvc.py](https://gist.github.com/mmozeiko/7f3162ec2988e81e56d5c4e22cde9977),
+  plus the ATL headers and libraries (`fetch_atl.py`)
+- CMake 4.x and Ninja
+- a small `vswhere.exe` stand-in (`tool/windows_toolchain/vswhere_portable.c`)
+  so Flutter's native-assets step finds the compiler
+
+`scripts\build_windows.bat` lets `flutter build windows` generate its
+ephemeral files, then configures the same CMake project with Ninja, builds
+`flutter_assemble` first and installs to `build\windows\ninja-x64\runner\`.
+It also copies the Visual C++ runtime DLLs next to `HomeOps.exe`, so the app
+runs on PCs without the VC++ redistributable. The paths at the top of the
+script point at the toolchain folder on the development PC; adjust them on
+another machine.
+
+Two Flutter tool adjustments were needed on that PC and are not part of the
+project:
+
+- Windows Developer Mode is off, so plugin symlinks fail with error 1314.
+  `flutter_tools/lib/src/flutter_plugins.dart` was patched to fall back to
+  directory junctions. With Developer Mode on, no patch is needed.
+- `ProgramFiles(x86)` is pointed at the folder with the `vswhere` stand-in
+  while building.
+
+### Package
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\package_windows.ps1
+```
+
+creates `releases\HomeOps-Windows-<version>-Setup.exe` (Inno Setup 7, per-user,
+no administrator rights) and `releases\HomeOps-Windows-<version>-portable.zip`.
+Set `ISCC` to the path of `ISCC.exe` if Inno Setup is installed elsewhere.
+
+The executables are not code-signed. Signing needs a code-signing certificate
+(for example from a public CA or Azure Trusted Signing) and `signtool sign`
+on `HomeOps.exe` and the setup file.
+
+## Android
+
+Requirements: JDK 17 or newer, the Android SDK with platform 36, build-tools
+36.0.0, NDK 28.2.13676358 and CMake 3.22.1 (the `jni` plugin builds native
+code). Gradle 9.5 and the Android Gradle Plugin are downloaded by the wrapper.
+
+### Release signing
+
+Create a keystore once and keep it safe: every later update must be signed
+with the same key, or Android refuses to install it over the existing app.
+
+```
+keytool -genkeypair -keystore homeops-release.jks -storetype PKCS12 -keyalg RSA -keysize 4096 ^
+  -validity 10000 -alias homeops -dname "CN=HomeOps, O=HomeOps"
+```
+
+Then create `android\key.properties` (it is git-ignored):
+
+```
+storePassword=<password>
+keyPassword=<password>
+keyAlias=homeops
+storeFile=C:/path/to/homeops-release.jks
+```
+
+Without this file the release build is signed with the debug key and Gradle
+prints a warning.
+
+For the release in `releases/` the keystore was generated with a random
+password by `make_keystore.ps1` and is stored, together with its
+`key.properties`, in `%USERPROFILE%\homeops-signing\` on the development
+PC. Back up that folder.
+
+### Build
+
+```
+flutter build apk --release
+```
+
+(`scripts\build_android.bat` does the same with the development PC's
+toolchain.) The universal APK (arm64-v8a, armeabi-v7a, x86_64) is
+`build\app\outputs\flutter-apk\app-release.apk`. Check the signature with
+`apksigner verify --print-certs`.
+
+## iOS
+
+An iOS build needs a Mac with the Xcode version that Flutter 3.50 supports
+(`flutter doctor` checks it), CocoaPods, and an Apple ID. It cannot be built
+on Windows.
+
+1. Copy the project to the Mac and run `flutter pub get`, then
+   `cd ios && pod install`.
+2. Open `ios/Runner.xcworkspace` in Xcode. Under *Signing & Capabilities*
+   choose your team and, if needed, change the bundle identifier
+   (`com.homeops.homeops`).
+3. Install on your own iPhone: connect it, select it in Xcode and press Run.
+   A free Apple ID works, but the app then expires after 7 days. With a paid
+   Apple Developer Program membership it lasts a year and
+   `flutter build ipa --export-method ad-hoc` (or `development`) produces an
+   installable IPA for registered devices.
+4. For TestFlight or the App Store use `flutter build ipa` and upload with
+   Xcode or Transporter; App Store Connect asks export-compliance questions
+   because the app uses SSH encryption.
+
+`ios/Runner/Info.plist` already contains the local-network permission text
+and enables the Files app access to downloaded files. mDNS discovery is
+disabled on iOS because Apple requires a multicast networking entitlement for
+it; Tailscale API discovery, the LAN scan and all SSH features work without it.

@@ -1,0 +1,8 @@
+               total        used        free      shared  buff/cache   available
+Mem:     16469647360   646340608 15710138368     3321856   315965440 15823306752
+Swap:     4294967296           0  4294967296
+
+Filesystem          1-blocks      Used     Available Capacity Mounted on
+/dev/sdd       1081101176832 852008960 1025256812544       1% /
+
+14

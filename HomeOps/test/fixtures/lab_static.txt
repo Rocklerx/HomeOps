@@ -1,0 +1,36 @@
+@@hostname
+homeops-lab
+@@os
+Ubuntu 24.04.5 LTS
+@@kernel
+6.6.87.2-microsoft-standard-WSL2
+@@arch
+x86_64
+@@lscpu
+CPU(s):                               14
+Model name:                           Intel(R) Core(TM) Ultra 5 135U
+Thread(s) per core:                   2
+Core(s) per socket:                   7
+Socket(s):                            1
+@@cpuinfo
+model name	: Intel(R) Core(TM) Ultra 5 135U
+@@nproc
+14
+@@dmi
+sys_vendor=
+product_name=
+board_vendor=
+board_name=
+bios_version=
+@@dtmodel
+
+@@virt
+wsl
+@@docker
+yes
+@@systemd
+yes
+@@tailscale
+@@btime
+btime 1795761925
+@@end

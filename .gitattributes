@@ -1,0 +1,8 @@
+# Store text files with LF line endings in the repository, so the macOS
+# build machine on GitHub gets the same files as Windows.
+* text=auto
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.iss text eol=crlf

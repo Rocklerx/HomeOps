@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small notification icon (white silhouette of the HomeOps house with a
+     pulse line), as Android requires for the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2.6L1.6,11.2l1.3,1.5L4,11.8V21h16v-9.2l1.1,0.9l1.3,-1.5L12,2.6zM18,19H6V10.1l6,-4.9l6,4.9V19z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,15.2h2.1l1.2,-2.6l1.6,4.4l1.5,-3.3l0.8,1.5H17v1.5h-3.6l-0.4,-0.8l-1.6,3.5l-1.6,-4.4l-0.4,0.9H7z" />
+</vector>
