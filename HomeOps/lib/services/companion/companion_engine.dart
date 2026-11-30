@@ -212,6 +212,20 @@ abstract final class CompanionEngine {
     return out;
   }
 
+  /// "HH:mm" of sunrise or sunset ([which]) on [day] at the forecast's
+  /// place, moved by [offsetMinutes]; null when the forecast does not have
+  /// that day (no weather place yet, or too far ahead).
+  static String? sunTime(Forecast? f, DateTime day, String which, int offsetMinutes) {
+    if (f == null) return null;
+    final d = f.daily.where((x) => x.date.year == day.year && x.date.month == day.month && x.date.day == day.day).firstOrNull;
+    final base = which == 'sunrise' ? d?.sunrise : (which == 'sunset' ? d?.sunset : null);
+    if (base == null) return null;
+    final t = base.add(Duration(minutes: offsetMinutes));
+    // Stays on the same day (a scene time does not move to the next day).
+    if (t.day != day.day) return null;
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
   /// Messages of time-based rules on [day].
   static List<PlannedMessage> _forDay(ReminderRule r, CompanionContext c, DateTime day) {
     final key = '${r.id}:${_day.format(day)}';
@@ -219,8 +233,12 @@ abstract final class CompanionEngine {
     switch (r.kind) {
       case RuleKind.scheduled:
         if (!r.onDay(day)) return const [];
+        // A scene time (1.4.0) can follow the sun: sunrise or sunset at the
+        // main weather place, plus or minus some minutes.
+        final sun = r.paramText('sun', '');
+        final times = sun.isEmpty ? r.times : [?sunTime(c.forecast, day, sun, r.param('offset', 0))];
         return [
-          for (final t in r.times)
+          for (final t in times)
             PlannedMessage(
               key: '$key:${t.replaceAll(':', '')}',
               rule: r,
@@ -228,7 +246,11 @@ abstract final class CompanionEngine {
               until: ReminderRule.at(day, t).add(const Duration(hours: 2)),
               title: r.title,
               body: r.body.isNotEmpty ? r.body : _contextBody(r, c, day),
-              action: {if (r.paramText('scene', '').isNotEmpty) 'scene': r.paramText('scene', ''), if (r.paramText('context', '') == 'morning') 'open': 'overview'},
+              action: {
+                if (r.paramText('scene', '').isNotEmpty) 'scene': r.paramText('scene', ''),
+                if (r.paramText('scene', '').isNotEmpty && r.paramFlag('auto', false)) 'auto': true,
+                if (r.paramText('context', '') == 'morning') 'open': 'overview',
+              },
             ),
         ];
       case RuleKind.medicine:

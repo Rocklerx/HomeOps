@@ -8,23 +8,40 @@ import '../../state/providers.dart';
 import '../shell/app_shell.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/fleet_summary.dart';
 import '../widgets/page.dart';
+import '../widgets/server_card.dart';
 import '../widgets/wol_dialogs.dart';
 import 'add_server_screen.dart';
 import 'discovery_screen.dart';
 import 'server_detail_screen.dart';
 
-class ServersScreen extends ConsumerWidget {
+/// All servers. Since 1.4.0 it shows their meters (moved here from the start
+/// page at the owner's request): the totals, then one card per server. The
+/// compact list is one tap away.
+class ServersScreen extends ConsumerStatefulWidget {
   const ServersScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ServersScreen> createState() => _ServersScreenState();
+}
+
+class _ServersScreenState extends ConsumerState<ServersScreen> {
+  bool _list = false;
+
+  @override
+  Widget build(BuildContext context) {
     final serversAsync = ref.watch(serversProvider);
     return PageScaffold(
       scrollUnderBar: true,
       title: 'Servers',
       subtitle: 'Hosts managed directly over SSH',
       actions: [
+        IconButton(
+          tooltip: _list ? 'Show the meters' : 'Show as a list',
+          icon: Icon(_list ? Icons.speed : Icons.view_list_outlined),
+          onPressed: () => setState(() => _list = !_list),
+        ),
         IconButton(
           tooltip: 'Discover hosts',
           icon: const Icon(Icons.radar),
@@ -63,11 +80,29 @@ class ServersScreen extends ConsumerWidget {
               ),
             );
           }
-          return ListView.separated(
-            padding: pagePadding(context),
-            itemCount: servers.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (_, i) => ServerRow(server: servers[i]),
+          if (_list) {
+            return ListView.separated(
+              padding: pagePadding(context),
+              itemCount: servers.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (_, i) => ServerRow(server: servers[i]),
+            );
+          }
+          final services = ref.read(servicesProvider);
+          return RefreshIndicator(
+            onRefresh: () async {
+              for (final s in servers) {
+                await services.monitor.refreshNow(s.id);
+              }
+            },
+            child: ListView(
+              padding: pagePadding(context),
+              children: [
+                FleetMetersCard(servers: servers),
+                const SizedBox(height: 16),
+                ResponsiveGrid(minItemWidth: 300, children: [for (final s in servers) ServerCard(server: s, trailing: ServerActionsMenu(server: s))]),
+              ],
+            ),
           );
         },
       ),

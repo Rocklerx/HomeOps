@@ -12,7 +12,9 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'home_screen.dart' show quickApps;
+import 'light_sheet.dart';
 import 'scene_sheet.dart';
+import 'scene_triggers.dart';
 
 /// Home Assistant connection, the devices shown, groups and scenes.
 class HomeSettingsScreen extends ConsumerStatefulWidget {
@@ -476,6 +478,8 @@ class SceneEditorScreen extends ConsumerWidget {
           SwitchListTile(value: scene.confirm, onChanged: (v) => save(scene.copyWith(confirm: v)), title: const Text('Ask before running'), subtitle: const Text('Lists what it will do first.')),
           SwitchListTile(value: scene.enabled, onChanged: (v) => save(scene.copyWith(enabled: v)), title: const Text('Show on the Home page')),
           const SizedBox(height: 8),
+          SceneTriggersSection(scene: scene),
+          const SizedBox(height: 8),
           SectionHeader(title: 'Steps', actions: [
             PopupMenuButton<StepAction>(
               tooltip: 'Add a step',
@@ -537,7 +541,7 @@ class SceneEditorScreen extends ConsumerWidget {
 
     return switch (s.action) {
       StepAction.power => '${s.on == false ? 'Switch off' : 'Switch on'} ${target(s.target)}',
-      StepAction.light => s.on == false ? 'Switch off ${target(s.target)}' : '${target(s.target)}: ${s.level ?? 100} %${s.color == null ? '' : ', ${s.color}'}',
+      StepAction.light => s.on == false ? 'Switch off ${target(s.target)}' : '${target(s.target)}: ${s.level ?? 100} %${s.color == null ? '' : ', ${LightColor.label(s.color).toLowerCase()}'}',
       StepAction.app => 'Open ${s.app ?? '?'} on ${target(s.target)}',
       StepAction.media => '${s.cmd == 'play' ? 'Play' : 'Pause'} ${target(s.target)}',
       StepAction.mode => s.night == true ? 'Red night mode' : 'Full colour',
@@ -557,12 +561,15 @@ Future<SceneStep?> editStep(BuildContext context, WidgetRef ref, SceneStep step)
   final home = ref.read(servicesProvider).home;
   final devices = home.repo.devices();
   var s = step;
+  var colourRound = 0;
   final targets = <(String, String)>[
     if (s.action == StepAction.power || s.action == StepAction.light) ...[
       if (s.action == StepAction.power) ('all', 'All devices (not essential ones when switching off)'),
       ('kind:socket', 'All sockets'),
       ('kind:light', 'All lights'),
-      for (final d in devices) if (d.kind.switchable) (d.entityId, home.nameOf(d)),
+      if (s.action == StepAction.power && devices.any((d) => d.kind == DeviceKind.appletv)) ('kind:appletv', 'Every Apple TV'),
+      for (final d in devices)
+        if (d.kind.switchable || (s.action == StepAction.power && d.kind == DeviceKind.appletv)) (d.entityId, home.nameOf(d)),
     ],
     if (s.action == StepAction.app) ...[('kind:appletv', 'Every Apple TV'), for (final d in devices) if (d.kind == DeviceKind.appletv) (d.entityId, home.nameOf(d))],
     if (s.action == StepAction.media) ...[('kind:echo', 'Every Echo'), for (final d in devices) if (d.kind == DeviceKind.echo || d.kind == DeviceKind.media) (d.entityId, home.nameOf(d))],
@@ -595,17 +602,56 @@ Future<SceneStep?> editStep(BuildContext context, WidgetRef ref, SceneStep step)
                   Expanded(child: Slider(value: (s.level ?? 80).toDouble(), min: 1, max: 100, divisions: 99, onChanged: (v) => setState(() => s = s.copyWith(level: v.round())))),
                   Text('${s.level ?? 80} %'),
                 ]),
-                DropdownButtonFormField<String>(
-                  initialValue: s.color ?? '',
-                  decoration: const InputDecoration(labelText: 'Colour'),
-                  items: const [
-                    DropdownMenuItem(value: '', child: Text('Keep')),
-                    DropdownMenuItem(value: 'warm', child: Text('Warm white')),
-                    DropdownMenuItem(value: 'cool', child: Text('Cool white')),
-                    DropdownMenuItem(value: 'red', child: Text('Red')),
-                  ],
-                  onChanged: (v) => setState(() => s = SceneStep(action: s.action, target: s.target, on: s.on, level: s.level, color: v == null || v.isEmpty ? null : v, label: s.label)),
-                ),
+                Builder(builder: (_) {
+                  // Keep, the whites, the colours, your own colours, and the
+                  // step's colour if it is none of those.
+                  final options = <(String, String)>[
+                    ('', 'Keep the colour'),
+                    for (final w in LightColor.whites) (w.spec, w.name),
+                    for (final c in LightColor.colours) (c.spec, c.name),
+                    for (final c in home.customColors) (c, 'Mine: ${LightColor.label(c)}'),
+                  ];
+                  final current = s.color ?? '';
+                  if (!options.any((o) => o.$1 == current)) options.insert(1, (current, LightColor.label(current)));
+                  final seen = <String>{};
+                  return DropdownButtonFormField<String>(
+                    // A new field after "Other colour…", so it shows the
+                    // chosen colour (or the old one when cancelled).
+                    key: ValueKey('colour-$colourRound'),
+                    initialValue: current,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Colour'),
+                    items: [
+                      for (final o in options)
+                        if (seen.add(o.$1))
+                          DropdownMenuItem(
+                            value: o.$1,
+                            child: Row(children: [
+                              if (o.$1.isEmpty)
+                                const Icon(Icons.block, size: 18)
+                              else
+                                Container(width: 18, height: 18, decoration: BoxDecoration(color: lightSpecColor(o.$1), shape: BoxShape.circle)),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(o.$2, overflow: TextOverflow.ellipsis)),
+                            ]),
+                          ),
+                      const DropdownMenuItem(value: '+', child: Row(children: [Icon(Icons.add, size: 18), SizedBox(width: 10), Text('Other colour…')])),
+                    ],
+                    onChanged: (v) async {
+                      var c = v;
+                      if (c == '+') {
+                        c = await pickLightColor(ctx, initial: s.color);
+                        colourRound++;
+                        if (c == null) {
+                          setState(() {});
+                          return;
+                        }
+                        home.saveCustomColor(c);
+                      }
+                      setState(() => s = SceneStep(action: s.action, target: s.target, on: s.on, level: s.level, color: c == null || c.isEmpty ? null : c, label: s.label));
+                    },
+                  );
+                }),
               ],
               if (s.action == StepAction.app)
                 Autocomplete<String>(

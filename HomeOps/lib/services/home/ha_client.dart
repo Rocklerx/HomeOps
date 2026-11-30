@@ -68,6 +68,23 @@ class HaEntity {
 
   bool get dimmable => supportedColorModes.any((m) => m != 'onoff') || attributes.containsKey('brightness');
 
+  /// Can show whites of different temperatures.
+  bool get canWhite => supportedColorModes.contains('color_temp');
+
+  /// Can show colours.
+  bool get canColour => supportedColorModes.any((m) => const {'hs', 'rgb', 'xy', 'rgbw', 'rgbww'}.contains(m));
+
+  /// Warmest and coolest white the light reports (kelvin), if it does.
+  int? get minKelvin {
+    final k = attributes['min_color_temp_kelvin'];
+    return k is num && k > 0 ? k.round() : null;
+  }
+
+  int? get maxKelvin {
+    final k = attributes['max_color_temp_kelvin'];
+    return k is num && k > 0 ? k.round() : null;
+  }
+
   // Media players
   String? get mediaTitle => _text('media_title');
   String? get mediaArtist => _text('media_artist') ?? _text('media_album_artist');

@@ -133,7 +133,12 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Summary'), findsOneWidget);
+    // 1.4.0: a short servers summary that leads to the Servers page (the
+    // meters moved there); no "All clear" card while nothing is wrong.
+    expect(find.text('Summary'), findsNothing);
+    expect(find.text('Meters'), findsOneWidget);
+    expect(find.text('0/1 online'), findsOneWidget);
+    expect(find.text('All clear'), findsNothing);
     expect(find.text('Medicine log'), findsOneWidget);
     expect(find.textContaining('1 server · 0 online'), findsOneWidget);
     expect(find.text('Wake homeserver'), findsNothing, reason: 'no Wake-on-LAN address learned yet');
@@ -148,6 +153,19 @@ void main() {
     await tester.tap(find.text('Medicine A · 1 tablet').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(s.medications.day(today), isEmpty);
+
+    // The summary opens the Servers page with the meters; the list is one
+    // tap away.
+    await tester.tap(find.text('Meters'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('All servers'), findsOneWidget);
+    expect(find.byTooltip('Show as a list'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show as a list'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('admin@192.168.1.10'), findsOneWidget);
+    expect(find.text('All servers'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,6 +10,9 @@ import '../../data/home_repository.dart';
 import '../../data/secret_store.dart';
 import 'ha_client.dart';
 import 'home_models.dart';
+import 'light_colors.dart';
+
+export 'light_colors.dart';
 
 enum HomePhase { notSetUp, connecting, connected, offline, authFailed }
 
@@ -424,8 +428,9 @@ class HomeService {
     );
   }
 
-  /// Light on with brightness [level] (percent) and [color] (warm / cool /
-  /// red), as far as the light supports them.
+  /// Light on with brightness [level] (percent) and [color] (see
+  /// [LightColor]: warm / cool / red, "k:2700", "rgb:ff8800"), as far as
+  /// the light supports them.
   Future<OpResult> setLight(String entityId, {int? level, String? color}) {
     final e = _entities[entityId];
     final data = <String, Object?>{
@@ -443,12 +448,13 @@ class HomeService {
     );
   }
 
-  /// Colour settings Home Assistant accepts for this light.
+  /// Colour settings Home Assistant accepts for this light: a white within
+  /// the bulb's own range, or a colour (a white on a colour-only bulb is
+  /// shown as the colour of that white). Nothing for what the bulb cannot do.
   static Map<String, Object?> lightColor(HaEntity? e, String? color) {
     if (color == null || e == null) return const {};
-    final modes = e.supportedColorModes;
-    final temp = modes.contains('color_temp');
-    final rgb = modes.any((m) => m == 'hs' || m == 'rgb' || m == 'xy' || m == 'rgbw' || m == 'rgbww');
+    final temp = e.canWhite;
+    final rgb = e.canColour;
     switch (color) {
       case 'warm':
         return temp ? const {'color_temp_kelvin': 2700} : (rgb ? const {'rgb_color': [255, 180, 107]} : const {});
@@ -457,8 +463,93 @@ class HomeService {
       case 'red':
         return rgb ? const {'rgb_color': [255, 0, 0]} : const {};
     }
+    final k = LightColor.kelvin(color);
+    if (k != null) {
+      if (temp) return {'color_temp_kelvin': k.clamp(e.minKelvin ?? 1000, e.maxKelvin ?? 12000)};
+      return rgb ? {'rgb_color': LightColor.kelvinToRgb(k)} : const {};
+    }
+    final c = LightColor.rgb(color);
+    if (c != null && rgb) return {'rgb_color': c};
     return const {};
   }
+
+  /// Colours the user saved for lights (synced to all devices).
+  static const customColorsKey = 'home.light_colors';
+  static const maxCustomColors = 16;
+
+  List<String> get customColors {
+    try {
+      final v = jsonDecode(_shared.get(customColorsKey) ?? '[]');
+      if (v is List) return [for (final x in v) if (x is String && LightColor.isValid(x)) x];
+    } catch (_) {}
+    return const [];
+  }
+
+  /// Adds [spec] at the front of the saved colours (once).
+  void saveCustomColor(String spec) {
+    if (!LightColor.isValid(spec)) return;
+    final l = [spec, ...customColors.where((c) => c != spec)];
+    _shared.set(customColorsKey, jsonEncode(l.take(maxCustomColors).toList()));
+    _bump();
+  }
+
+  void removeCustomColor(String spec) {
+    _shared.set(customColorsKey, jsonEncode(customColors.where((c) => c != spec).toList()));
+    _bump();
+  }
+
+  /// The remote entity that belongs to an Apple TV media player
+  /// (`remote.living_room` for `media_player.living_room`, else the remote
+  /// with the same name), or null.
+  String? remoteFor(String mediaPlayer) {
+    final dot = mediaPlayer.indexOf('.');
+    final same = 'remote.${mediaPlayer.substring(dot + 1)}';
+    if (_entities.containsKey(same)) return same;
+    final name = _entities[mediaPlayer]?.name;
+    if (name == null) return null;
+    final byName = [for (final e in _entities.values) if (e.domain == 'remote' && e.name == name) e.entityId];
+    return byName.length == 1 ? byName.single : null;
+  }
+
+  static bool tvAsleep(HaEntity e) => const {'off', 'standby'}.contains(e.state);
+  static bool tvAwake(HaEntity e) => !tvAsleep(e) && !e.noState;
+
+  /// Wakes an Apple TV or puts it to sleep. Home Assistant passes
+  /// media_player.turn_on / turn_off on to the Apple TV when it is paired for
+  /// power control; if the Apple TV does not report its new state, the
+  /// remote's wakeup / suspend command is tried as well. Success only when
+  /// the Apple TV reported it is on (or asleep).
+  Future<OpResult> setTvPower(String entityId, bool on) async {
+    final e = _entities[entityId];
+    if (_conn != null && e != null && e.unavailable) return _finish(entityId, const OpResult.failed('The Apple TV is not reachable.'));
+    final done = on ? tvAwake : tvAsleep;
+    final r = await _op(
+      entityId,
+      on ? 'Waking the Apple TV…' : 'Putting the Apple TV to sleep…',
+      already: done,
+      call: (c) => c.callService('media_player', on ? 'turn_on' : 'turn_off', entityId: entityId),
+      done: done,
+      confirmed: on ? 'On (the Apple TV confirmed)' : 'Asleep (the Apple TV confirmed)',
+      alreadyText: on ? 'Already on' : 'Already asleep',
+    );
+    final remote = remoteFor(entityId);
+    if (r.outcome != OpOutcome.notConfirmed || remote == null) {
+      return r.outcome == OpOutcome.notConfirmed ? _finish(entityId, OpResult.notConfirmed(_tvNotConfirmed(on), state: r.state)) : r;
+    }
+    final r2 = await _op(
+      entityId,
+      on ? 'Waking the Apple TV (remote)…' : 'Sending sleep (remote)…',
+      call: (c) => c.callService('remote', 'send_command', entityId: remote, data: {'command': on ? 'wakeup' : 'suspend'}),
+      done: done,
+      confirmed: on ? 'On (the Apple TV confirmed)' : 'Asleep (the Apple TV confirmed)',
+      notConfirmed: _tvNotConfirmed(on),
+    );
+    return r2;
+  }
+
+  static String _tvNotConfirmed(bool on) => on
+      ? 'Sent; the Apple TV did not report that it is on'
+      : 'Sent; the Apple TV did not report that it is asleep';
 
   /// Play / pause / next / previous on a media player.
   Future<OpResult> media(String entityId, String cmd) {

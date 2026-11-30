@@ -41,6 +41,7 @@ class AppSettings {
     this.reduceTransparency = false,
     this.notifyHere = 'auto',
     this.todayCard = true,
+    this.clockWidgets = true,
   });
 
   /// Colour mode of the whole app (`Phosphor` name in ui/neon/neon.dart):
@@ -69,6 +70,9 @@ class AppSettings {
 
   /// Show the "Today" card at the top of the start page.
   final bool todayCard;
+
+  /// Small clock and calendar (as Apple's widgets) in the "Today" card.
+  final bool clockWidgets;
 
   final AppThemeMode themeMode;
 
@@ -130,8 +134,10 @@ class AppSettings {
     bool? reduceTransparency,
     String? notifyHere,
     bool? todayCard,
+    bool? clockWidgets,
   }) =>
       AppSettings(
+        clockWidgets: clockWidgets ?? this.clockWidgets,
         phosphor: phosphor ?? this.phosphor,
         launcherHidden: launcherHidden ?? this.launcherHidden,
         medicationCard: medicationCard ?? this.medicationCard,
@@ -208,6 +214,7 @@ class AppSettings {
       reduceTransparency: (m['reduceTransparency'] ?? '${d.reduceTransparency}') == 'true',
       notifyHere: const {'auto', 'on', 'off'}.contains(m['notifyHere']) ? m['notifyHere']! : d.notifyHere,
       todayCard: (m['todayCard'] ?? '${d.todayCard}') == 'true',
+      clockWidgets: (m['clockWidgets'] ?? '${d.clockWidgets}') == 'true',
     );
   }
 
@@ -250,6 +257,7 @@ class AppSettings {
         'reduceTransparency': '$reduceTransparency',
         'notifyHere': notifyHere,
         'todayCard': '$todayCard',
+        'clockWidgets': '$clockWidgets',
       };
 
   static AppSettings load(SettingsRepository repo) => AppSettings.fromMap(repo.all());

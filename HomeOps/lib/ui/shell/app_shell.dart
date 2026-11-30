@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -6,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_info.dart';
 import '../../models/connection.dart';
+import '../../services/companion/companion_models.dart';
+import '../../services/companion/notifier.dart' show NoteActions;
 import '../../state/providers.dart';
 import '../neon/glass.dart';
 import '../screens/activity_screen.dart';
@@ -15,6 +18,7 @@ import '../screens/home_screen.dart';
 import '../screens/messages_screen.dart';
 import '../screens/monitoring_screen.dart';
 import '../screens/overview_screen.dart';
+import '../screens/scene_sheet.dart' show runScene;
 import '../screens/server_detail_screen.dart';
 import '../screens/servers_screen.dart';
 import '../screens/services_screen.dart';
@@ -89,7 +93,7 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
   AppSection _section = AppSection.overview;
   bool _moreOpen = false;
   final Set<AppSection> _built = {AppSection.overview};
@@ -99,11 +103,51 @@ class _AppShellState extends ConsumerState<AppShell> {
   final ValueNotifier<bool> _fullscreen = ValueNotifier(false);
   late final ShellController _controller = ShellController._(this);
   bool _railExpanded = true;
+  late final ValueNotifier<List<AppMessage>> _messages = ref.read(servicesProvider).companion.open;
+
+  /// Scene messages already run by themselves here.
+  final Set<String> _autoRun = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _messages.addListener(_runDueScenes);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runDueScenes());
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _messages.removeListener(_runDueScenes);
     _fullscreen.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Home Assistant reconnects on return; give it a moment first.
+    if (state == AppLifecycleState.resumed) Future<void>.delayed(const Duration(seconds: 3), _runDueScenes);
+  }
+
+  /// A scene time set to "Run it by itself" (1.4.0) has come: runs the scene
+  /// once on this device while HomeOps is in front (a scene that asks first
+  /// asks). Never hours late: only within 10 minutes of its time.
+  void _runDueScenes() {
+    if (!mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    final services = ref.read(servicesProvider);
+    final now = DateTime.now();
+    for (final m in _messages.value) {
+      if (m.state != MessageState.active || m.action['auto'] != true) continue;
+      final id = m.action['scene'];
+      if (id is! String || now.difference(m.dueAt).abs() > const Duration(minutes: 10) || !_autoRun.add(m.id)) continue;
+      final scene = services.homeRepo.scene(id);
+      if (scene == null) continue;
+      unawaited(services.companion.answer(m.id, NoteActions.done));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(runScene(context, ref, scene));
+      });
+    }
   }
 
   void _select(AppSection s) {

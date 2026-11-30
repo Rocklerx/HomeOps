@@ -369,5 +369,147 @@ void main() {
       expect(host.pages, ['morning']);
       expect(run.summary, contains('did not complete'));
     });
+
+    test('a scene step can put the Apple TV to sleep', () async {
+      await connect();
+      pick();
+      ha.put('media_player.apple_tv', 'idle');
+      await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
+      const scene = Scene(id: 'x', name: 'TV off', steps: [SceneStep(action: StepAction.power, target: 'kind:appletv', on: false)]);
+      final runner = SceneRunner(home);
+      final run = SceneRun(runner.plan(scene));
+      await runner.run(run, _Host());
+      expect(run.items.single.state, ItemState.confirmed, reason: run.summary);
+      expect(home.entity('media_player.apple_tv')!.state, 'off');
+    });
+  });
+
+  // 1.4.0: the owner asked for an on/off button for the Apple TV.
+  group('Apple TV power', () {
+    test('off: Home Assistant sends it to sleep; confirmed by its reported state', () async {
+      await connect();
+      ha.put('media_player.apple_tv', 'playing', {'app_name': 'Neptune'});
+      await _until(() => home.entity('media_player.apple_tv')!.playing);
+      final r = await home.setTvPower('media_player.apple_tv', false);
+      expect(r.ok, isTrue, reason: r.message);
+      expect(r.message, contains('Asleep'));
+      expect(ha.calls.last['domain'], 'media_player');
+      expect(ha.calls.last['service'], 'turn_off');
+    });
+
+    test('on: wakes it; confirmed only when it reports it is awake', () async {
+      await connect();
+      expect(home.entity('media_player.apple_tv')!.state, 'standby');
+      final r = await home.setTvPower('media_player.apple_tv', true);
+      expect(r.ok, isTrue, reason: r.message);
+      expect(home.entity('media_player.apple_tv')!.state, 'idle');
+      expect(ha.calls.last['service'], 'turn_on');
+    });
+
+    test('when turn_off does not reach it, the remote\'s suspend command is tried', () async {
+      await connect();
+      ha.put('media_player.apple_tv', 'idle');
+      await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
+      ha.deaf.add('media_player.apple_tv');
+      expect(home.remoteFor('media_player.apple_tv'), 'remote.apple_tv');
+      final r = await home.setTvPower('media_player.apple_tv', false);
+      expect(r.ok, isTrue, reason: r.message);
+      final last = ha.calls.last;
+      expect(last['domain'], 'remote');
+      expect(last['service'], 'send_command');
+      expect((last['service_data']! as Map)['command'], 'suspend');
+      expect((last['target']! as Map)['entity_id'], 'remote.apple_tv');
+    });
+
+    test('no confirmation: says so honestly, never "off"', () async {
+      await connect();
+      ha.put('media_player.apple_tv', 'idle');
+      await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
+      ha.deaf.addAll(['media_player.apple_tv', 'remote.apple_tv']);
+      final r = await home.setTvPower('media_player.apple_tv', false);
+      expect(r.outcome, OpOutcome.notConfirmed);
+      expect(r.message, 'Sent; the Apple TV did not report that it is asleep');
+      expect(home.entity('media_player.apple_tv')!.state, 'idle');
+    });
+
+    test('already asleep: nothing is sent', () async {
+      await connect();
+      final before = ha.calls.length;
+      final r = await home.setTvPower('media_player.apple_tv', false);
+      expect(r.ok, isTrue);
+      expect(r.message, 'Already asleep');
+      expect(ha.calls.length, before);
+    });
+
+    test('an unreachable Apple TV is reported, not switched', () async {
+      await connect();
+      ha.put('media_player.apple_tv', 'unavailable');
+      await _until(() => home.entity('media_player.apple_tv')!.unavailable);
+      final r = await home.setTvPower('media_player.apple_tv', true);
+      expect(r.outcome, OpOutcome.failed);
+      expect(r.message, contains('not reachable'));
+    });
+  });
+
+  // 1.4.0: the owner asked for more colours for the bulb, or a way to add
+  // his own.
+  group('light colours', () {
+    HaEntity bulb(List<String> modes, {int? lo, int? hi}) => HaEntity(
+          entityId: 'light.x',
+          state: 'on',
+          attributes: {'supported_color_modes': modes, 'min_color_temp_kelvin': ?lo, 'max_color_temp_kelvin': ?hi},
+        );
+
+    test('whites go to the bulb within its own range', () {
+      final b = bulb(['color_temp', 'hs'], lo: 2700, hi: 6500);
+      expect(HomeService.lightColor(b, 'k:2200'), {'color_temp_kelvin': 2700});
+      expect(HomeService.lightColor(b, 'k:4000'), {'color_temp_kelvin': 4000});
+      expect(HomeService.lightColor(b, 'warm'), {'color_temp_kelvin': 2700});
+    });
+
+    test('colours go to colour bulbs; a white-only bulb gets nothing it cannot do', () {
+      expect(HomeService.lightColor(bulb(['hs']), 'rgb:00ff40'), {'rgb_color': [0, 255, 64]});
+      expect(HomeService.lightColor(bulb(['color_temp']), 'rgb:00ff40'), isEmpty);
+      expect(HomeService.lightColor(bulb(['brightness']), 'k:3000'), isEmpty);
+      // A white on a colour-only bulb: the colour of that white.
+      final c = HomeService.lightColor(bulb(['rgb']), 'k:2700')['rgb_color']! as List<int>;
+      expect(c[0], 255);
+      expect(c[2], lessThan(c[1]));
+    });
+
+    test('colour names and values', () {
+      expect(LightColor.label('k:2700'), 'Warm white');
+      expect(LightColor.label('k:3500'), '3500 K white');
+      expect(LightColor.label('rgb:ff0000'), 'Red');
+      expect(LightColor.label('rgb:123abc'), '#123ABC');
+      expect(LightColor.label(null), 'Keep the colour');
+      expect(LightColor.rgb('rgb:123abc'), [0x12, 0x3a, 0xbc]);
+      expect(LightColor.isValid('rgb:12345'), isFalse);
+      expect(LightColor.isValid('k:99999'), isFalse);
+      expect(LightColor.fromRgb(255, 136, 0), 'rgb:ff8800');
+      final (h, s) = LightColor.rgbToHs(LightColor.hsToRgb(200, 0.6));
+      expect(h, closeTo(200, 2));
+      expect(s, closeTo(0.6, 0.02));
+    });
+
+    test('your own colours are saved once, newest first, and can be removed (synced setting)', () async {
+      home.saveCustomColor('rgb:123abc');
+      home.saveCustomColor('k:3500');
+      home.saveCustomColor('rgb:123abc');
+      home.saveCustomColor('not a colour');
+      expect(home.customColors, ['rgb:123abc', 'k:3500']);
+      expect(shared.get(HomeService.customColorsKey), contains('k:3500'));
+      home.removeCustomColor('rgb:123abc');
+      expect(home.customColors, ['k:3500']);
+    });
+
+    test('a custom colour reaches the bulb', () async {
+      await connect();
+      final r = await home.setLight('light.bulb', level: 60, color: 'rgb:ff00aa');
+      expect(r.ok, isTrue, reason: r.message);
+      final data = (ha.calls.last['service_data']! as Map).cast<String, Object?>();
+      expect(data['rgb_color'], [255, 0, 170]);
+      expect(data['brightness_pct'], 60);
+    });
   });
 }

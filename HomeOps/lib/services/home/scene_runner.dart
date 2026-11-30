@@ -148,7 +148,7 @@ class SceneRunner {
         StepAction.power => s.on == false ? 'Switch off $what' : 'Switch on $what',
         StepAction.light => s.on == false
             ? 'Switch off $what'
-            : '$what ${[if (s.level != null) '${s.level} %', if (s.color != null) s.color].join(' ')}'.trim(),
+            : '$what ${[if (s.level != null) '${s.level} %', if (s.color != null) LightColor.label(s.color).toLowerCase()].join(' ')}'.trim(),
         StepAction.app => 'Open ${s.app ?? 'an app'} on $what',
         StepAction.media => '${s.cmd == 'play' ? 'Play' : 'Pause'} $what',
         _ => what,
@@ -236,6 +236,7 @@ class SceneRunner {
     final s = i.step;
     switch (s.action) {
       case StepAction.power:
+        if (home.repo.device(id)?.kind == DeviceKind.appletv) return home.setTvPower(id, s.on ?? true);
         return home.setPower(id, s.on ?? true);
       case StepAction.light:
         if (s.on == false) return home.setPower(id, false);
@@ -273,7 +274,13 @@ class SceneRunner {
       if (id == null || i.state != ItemState.confirmed || !seen.add(id)) continue;
       final b = r.before[id];
       if (b == null) continue;
-      if (i.step.action == StepAction.power || i.step.action == StepAction.light) {
+      if (i.step.action == StepAction.power && devices[id]?.kind == DeviceKind.appletv) {
+        if (HomeService.tvAwake(b)) {
+          restored.add(home.setTvPower(id, true));
+        } else if (HomeService.tvAsleep(b)) {
+          restored.add(home.setTvPower(id, false));
+        }
+      } else if (i.step.action == StepAction.power || i.step.action == StepAction.light) {
         if (b.isOn) {
           final level = b.brightnessPct;
           restored.add(level != null && b.domain == 'light' ? home.setLight(id, level: level) : home.setPower(id, true));

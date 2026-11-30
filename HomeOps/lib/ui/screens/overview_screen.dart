@@ -16,8 +16,8 @@ import '../neon/neon.dart';
 import '../shell/app_shell.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/fleet_summary.dart';
 import '../widgets/page.dart';
-import '../widgets/server_card.dart';
 import '../widgets/wol_dialogs.dart';
 import 'activity_screen.dart';
 import 'add_server_screen.dart';
@@ -78,44 +78,9 @@ class OverviewScreen extends ConsumerWidget {
               ],
             );
           }
-          ConnectionStatus st(ServerConfig s) => services.connections.info(s.id).status;
-          final online = servers.where((s) => st(s) == ConnectionStatus.connected).toList();
-          final offline = servers.where((s) => st(s) == ConnectionStatus.unreachable || st(s) == ConnectionStatus.failed).toList();
-
-          // Aggregates over servers with data (cached data counts: instant start).
-          double cpuSum = 0;
-          var cpuN = 0;
-          var memUsed = 0, memTotal = 0, diskUsed = 0, diskTotal = 0;
-          double rx = 0, tx = 0;
-          DateTime? newest;
-          for (final s in servers) {
-            final mon = services.monitor.current(s.id);
-            final m = mon.metrics;
-            if (m == null) continue;
-            if (mon.lastUpdated != null && (newest == null || mon.lastUpdated!.isAfter(newest))) newest = mon.lastUpdated;
-            if (!online.contains(s)) continue;
-            if (m.cpuPercent != null) {
-              cpuSum += m.cpuPercent!;
-              cpuN++;
-            }
-            memUsed += m.memUsed ?? 0;
-            memTotal += m.memTotal ?? 0;
-            diskUsed += m.diskUsed;
-            diskTotal += m.diskTotal;
-            rx += m.rxBps ?? 0;
-            tx += m.txBps ?? 0;
-          }
-          var running = 0, containers = 0, unhealthy = 0, failed = 0;
-          for (final s in servers) {
-            final d = services.docker.current(s.id);
-            if (d != null) {
-              running += d.running;
-              containers += d.containers.length;
-              unhealthy += d.unhealthy;
-            }
-            final sd = services.systemd.current(s.id);
-            if (sd != null && sd.available) failed += sd.failed;
-          }
+          final f = FleetStats.of(services, servers);
+          final online = f.online;
+          final offline = f.offline;
           final alerts = computeAlerts(
             servers: servers,
             connection: services.connections.info,
@@ -125,72 +90,16 @@ class OverviewScreen extends ConsumerWidget {
             settings: settings,
           );
 
-          final summary = NeonCard(
-            title: 'Summary',
-            metric: true,
-            icon: Icons.speed,
-            color: Neon.cpu,
-            tint: 0.03,
-            value: '${online.length}/${servers.length} online',
-            valueColor: offline.isEmpty ? Neon.cpu : Neon.thermal,
-            titleSize: 15,
-            child: SizedBox(
-              height: 168,
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 50,
-                    child: LedColumn(label: 'CPU', value: cpuN == 0 ? null : cpuSum / cpuN / 100, text: cpuN == 0 ? Fmt.unknown : Fmt.percent(cpuSum / cpuN, decimals: 1), color: Neon.cpu, segments: 14),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 50,
-                    child: LedColumn(label: 'MEM', value: memTotal == 0 ? null : memUsed / memTotal, text: memTotal == 0 ? Fmt.unknown : Fmt.percent(memUsed * 100 / memTotal, decimals: 1), color: Neon.memory, segments: 14),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 50,
-                    child: LedColumn(label: 'DISK', value: diskTotal == 0 ? null : diskUsed / diskTotal, text: diskTotal == 0 ? Fmt.unknown : Fmt.percent(diskUsed * 100 / diskTotal), color: Neon.disk, segments: 14),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        NeonStat(label: 'Network', value: online.isEmpty ? Fmt.unknown : '↓ ${Fmt.rate(rx)}  ↑ ${Fmt.rate(tx)}', color: Neon.network),
-                        InkWell(
-                          onTap: () => ShellController.of(context).select(AppSection.docker),
-                          child: NeonStat(
-                            label: 'Containers',
-                            value: containers == 0 ? Fmt.unknown : '$running running of $containers${unhealthy > 0 ? ' · $unhealthy unhealthy' : ''}',
-                            color: unhealthy > 0 ? Neon.thermal : Neon.cyan,
-                          ),
-                        ),
-                        InkWell(
-                          onTap: () => ShellController.of(context).select(AppSection.services),
-                          child: NeonStat(label: 'Services', value: failed > 0 ? '$failed failed' : 'No failed services', color: failed > 0 ? Neon.danger : Neon.cpu),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-
-          final serverGrid = ResponsiveGrid(minItemWidth: 300, children: [for (final s in servers) ServerCard(server: s)]);
+          // 1.4.0 (owner: "declutter a bit"): the servers' meters moved to the
+          // Servers page; here a short summary that leads there. "All clear"
+          // is in the status line, so the attention card shows only when
+          // something needs attention.
+          final serversCard = ServersSummaryCard(servers: servers);
           final apps = _AppLauncher(servers: servers);
-          final attention = _NeedsAttention(alerts: alerts, offline: offline);
-          final actions = _QuickActions(servers: servers, offline: offline, onRefresh: refreshAll);
+          final attention = alerts.isEmpty ? null : _NeedsAttention(alerts: alerts, offline: offline);
+          final actions = _QuickActions(servers: servers, offline: offline);
           final wide = MediaQuery.sizeOf(context).width >= 1280;
 
-          final mainColumn = <Widget>[
-            const SectionHeader(title: 'Servers', icon: Icons.dns_outlined),
-            serverGrid,
-            const SizedBox(height: 16),
-            apps,
-          ];
           // Today and the medicine log come first on every screen size, so
           // the medicine log is visible without scrolling.
           final top = <Widget>[
@@ -199,8 +108,7 @@ class OverviewScreen extends ConsumerWidget {
           ];
           final sideColumn = <Widget>[
             ...top,
-            attention,
-            const SizedBox(height: 12),
+            if (attention != null) ...[attention, const SizedBox(height: 12)],
             const _RecentActivity(),
           ];
 
@@ -212,10 +120,10 @@ class OverviewScreen extends ConsumerWidget {
           final statusText = [
             '${servers.length} server${servers.length == 1 ? '' : 's'}',
             '${online.length} online',
-            if (containers > 0) '$running containers running',
+            if (f.containers > 0) '${f.running} containers running',
             alerts.isEmpty ? 'no alerts' : '${alerts.length} alert${alerts.length == 1 ? '' : 's'}',
           ].join(' · ');
-          final statusTime = newest == null ? null : Fmt.time(newest);
+          final statusTime = f.newest == null ? null : Fmt.time(f.newest);
           final list = RefreshIndicator(
                   onRefresh: () async {
                     for (final s in servers) {
@@ -234,7 +142,7 @@ class OverviewScreen extends ConsumerWidget {
                               flex: 3,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [actions, const SizedBox(height: 12), summary, const SizedBox(height: 16), ...mainColumn],
+                                children: [serversCard, const SizedBox(height: 12), actions, const SizedBox(height: 16), apps],
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -243,13 +151,12 @@ class OverviewScreen extends ConsumerWidget {
                         )
                       else ...[
                         ...top,
-                        attention,
+                        if (attention != null) ...[attention, const SizedBox(height: 12)],
+                        serversCard,
                         const SizedBox(height: 12),
                         actions,
-                        const SizedBox(height: 12),
-                        summary,
                         const SizedBox(height: 16),
-                        ...mainColumn,
+                        apps,
                         const SizedBox(height: 16),
                         const _RecentActivity(),
                       ],
@@ -349,12 +256,12 @@ class _NeedsAttention extends StatelessWidget {
   }
 }
 
-/// One-tap actions for the usual jobs.
+/// One-tap actions for the usual jobs, in one row (it scrolls sideways on
+/// narrow screens). "Refresh all" is the button at the top of the page.
 class _QuickActions extends ConsumerWidget {
-  const _QuickActions({required this.servers, required this.offline, required this.onRefresh});
+  const _QuickActions({required this.servers, required this.offline});
   final List<ServerConfig> servers;
   final List<ServerConfig> offline;
-  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -374,18 +281,19 @@ class _QuickActions extends ConsumerWidget {
     }
 
     final shell = ShellController.of(context);
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final s in offline.where((s) => s.wolMac != null))
-          action(Icons.power_settings_new, 'Wake ${s.name}', Neon.load, () => showWakeDialog(context, s), tooltip: 'Send Wake-on-LAN to ${s.name}'),
-        action(Icons.refresh, 'Refresh all', Neon.cpu, onRefresh),
-        action(Icons.terminal, 'Terminal', Neon.cyan, () => shell.select(AppSection.terminal)),
-        action(Icons.folder_outlined, 'Files', Neon.network, () => shell.select(AppSection.files)),
-        action(Icons.view_in_ar_outlined, 'Containers', Neon.memory, () => shell.select(AppSection.docker)),
-        action(Icons.radar, 'Discover', Neon.disk, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiscoveryScreen()))),
-      ],
+    final buttons = [
+      for (final s in offline.where((s) => s.wolMac != null))
+        action(Icons.power_settings_new, 'Wake ${s.name}', Neon.load, () => showWakeDialog(context, s), tooltip: 'Send Wake-on-LAN to ${s.name}'),
+      action(Icons.terminal, 'Terminal', Neon.cyan, () => shell.select(AppSection.terminal)),
+      action(Icons.folder_outlined, 'Files', Neon.network, () => shell.select(AppSection.files)),
+      action(Icons.view_in_ar_outlined, 'Containers', Neon.memory, () => shell.select(AppSection.docker)),
+      action(Icons.radar, 'Discover', Neon.disk, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiscoveryScreen()))),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        for (var i = 0; i < buttons.length; i++) ...[if (i > 0) const SizedBox(width: 8), buttons[i]],
+      ]),
     );
   }
 }

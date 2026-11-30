@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeops/services/app_services.dart';
+import 'package:homeops/services/companion/companion_models.dart';
 import 'package:homeops/services/home/home_models.dart';
 import 'package:homeops/state/providers.dart';
 import 'package:homeops/ui/screens/home_screen.dart';
 import 'package:homeops/ui/screens/scene_sheet.dart';
+import 'package:homeops/ui/screens/scene_triggers.dart';
 import 'package:homeops/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,6 +85,92 @@ void main() {
     expect(opened, ['night_clock', 'morning']);
 
     await unmount(tester, s);
+  });
+
+  // 1.4.0: an on/off button for the Apple TV, and more colours for the bulb
+  // (whites, colours, and colours of your own).
+  testWidgets('Apple TV power button and the bulb colours', (tester) async {
+    late FakeHomeAssistant ha;
+    final s = AppServices.forTesting();
+    await tester.runAsync(() async {
+      ha = FakeHomeAssistant()..addHome();
+      await ha.start();
+      s.homeRepo.saveDevice(const HomeDevice(entityId: 'light.bulb', kind: DeviceKind.light, sortOrder: 0));
+      s.homeRepo.saveDevice(const HomeDevice(entityId: 'media_player.apple_tv', kind: DeviceKind.appletv, sortOrder: 1));
+      await s.home.configure(home: '', tailscale: ha.base.toString(), token: 'test-token');
+      for (var n = 0; n < 200 && !s.home.status.value.connected; n++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    expect(s.home.status.value.connected, isTrue);
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(s)],
+      child: MaterialApp(theme: buildTheme(Brightness.dark), home: const HomeScreen()),
+    ));
+    await settle(tester);
+    Future<void> until(bool Function() ok) async {
+      for (var i = 0; i < 60 && !ok(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump();
+      }
+    }
+
+    // Asleep (standby): the button turns it on; it shows as on only after
+    // the Apple TV reported it.
+    expect(find.byTooltip('Turn on the Apple TV'), findsOneWidget);
+    await tester.tap(find.byTooltip('Turn on the Apple TV'));
+    await until(() => s.home.entity('media_player.apple_tv')!.state == 'idle' && find.byTooltip('Turn off the Apple TV').evaluate().isNotEmpty);
+    expect(find.byTooltip('Turn off the Apple TV'), findsOneWidget);
+    expect(ha.calls.last['service'], 'turn_on');
+
+    // The bulb: whites within its range, colours, and "My colours".
+    await tester.tap(find.byTooltip('Brightness and colour'));
+    await settle(tester);
+    expect(find.text('Whites'), findsOneWidget);
+    expect(find.text('Colours'), findsOneWidget);
+    expect(find.text('My colours'), findsOneWidget);
+    expect(find.byTooltip('Candle'), findsOneWidget);
+    await tester.tap(find.byTooltip('Purple'));
+    await until(() => (ha.calls.last['service_data'] as Map?)?['rgb_color'] != null);
+    expect((ha.calls.last['service_data']! as Map)['rgb_color'], [187, 0, 255]);
+    // A colour of your own: saved for all devices and sent to the bulb.
+    await tester.tap(find.byTooltip('Add a colour'));
+    await settle(tester);
+    expect(find.text('New colour'), findsOneWidget);
+    await tester.tap(find.text('Use this colour'));
+    await settle(tester);
+    expect(s.home.customColors, ['rgb:ff8000']);
+    await until(() => ((ha.calls.last['service_data'] as Map?)?['rgb_color'] as List?)?.first == 255 && ((ha.calls.last['service_data'] as Map?)?['rgb_color'] as List?)?[1] == 128);
+    expect((ha.calls.last['service_data']! as Map)['rgb_color'], [255, 128, 0]);
+    expect(find.byTooltip('#FF8000'), findsOneWidget);
+
+    // Let the "confirmed" notes expire (8 s) before the end.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      s.dispose();
+      await ha.stop();
+    });
+    tester.view.reset();
+  });
+
+  // 1.4.0: scene times, shown as plain sentences in the scene editor.
+  test('scene times read as plain sentences', () {
+    final t = DateTime(2026, 11, 30);
+    ReminderRule r(Map<String, Object?> p, {List<String> times = const [], List<int> days = const [1, 2, 3, 4, 5, 6, 7]}) =>
+        ReminderRule(id: 'x', kind: RuleKind.scheduled, title: 'S', times: times, days: days, params: p, createdAt: t, updatedAt: t);
+    const scene = Scene(id: 's', name: 'Movie time');
+    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['22:30'])), 'At 22:30, every day');
+    expect(sceneTriggerWhen(r(const {'scene': 's', 'sun': 'sunset', 'offset': -15}, days: [1, 2, 3, 4, 5])), '15 min before sunset, weekdays');
+    expect(sceneTriggerWhen(r(const {'scene': 's', 'sun': 'sunrise'}, days: [6, 7])), 'At sunrise, weekends');
+    expect(sceneTriggerWhen(r(const {'scene': 's'}, times: ['07:00'], days: [1, 3, 5])), 'At 07:00, Mon Wed Fri');
+    expect(sceneTriggerDoes(r(const {'scene': 's', 'auto': true}), scene), startsWith('Runs by itself'));
+    // A scene that asks first is never run by itself.
+    expect(sceneTriggerDoes(r(const {'scene': 's', 'auto': true}), const Scene(id: 's', name: 'Away', confirm: true)), startsWith('Reminds you'));
+    expect(isSceneTrigger(r(const {'scene': 's'}), 's'), isTrue);
+    expect(isSceneTrigger(r(const {'scene': 'other'}), 's'), isFalse);
   });
 
   testWidgets('the narrow sidebar names every section and marks the selected one', (tester) async {

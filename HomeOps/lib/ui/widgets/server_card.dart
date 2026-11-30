@@ -14,8 +14,11 @@ import 'wol_dialogs.dart';
 
 /// Compact live summary of a server.
 class ServerCard extends ConsumerWidget {
-  const ServerCard({super.key, required this.server});
+  const ServerCard({super.key, required this.server, this.trailing});
   final ServerConfig server;
+
+  /// Shown after the status, e.g. the server's actions menu.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -69,6 +72,7 @@ class ServerCard extends ConsumerWidget {
                   ),
                   const SizedBox(width: 8),
                   StatusBadge(status: info.status),
+                  ?trailing,
                 ],
               ),
               if (!info.status.isOnline && info.status != ConnectionStatus.connecting && server.wolMac != null)

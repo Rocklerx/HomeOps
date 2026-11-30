@@ -81,6 +81,44 @@ void main() {
     expect(w.repo.rules().length, 12);
   });
 
+  // 1.4.0: scenes can run at a time or at sunrise / sunset.
+  test('a scene time can follow sunset; "run by itself" travels with the message', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    final f = Forecast.fromApi({
+      'utc_offset_seconds': DateTime(2026, 11, 28).timeZoneOffset.inSeconds,
+      'current': {'time': '2026-11-28T12:00', 'temperature_2m': 25, 'precipitation': 0.0, 'weather_code': 2, 'is_day': 1},
+      'daily': {
+        'time': ['2026-11-28', '2026-11-29'],
+        'weather_code': [3, 3],
+        'temperature_2m_max': [30.0, 30.0],
+        'temperature_2m_min': [24.0, 24.0],
+        'precipitation_probability_max': [10, 10],
+        'sunrise': ['2026-11-28T06:12', '2026-11-29T06:13'],
+        'sunset': ['2026-11-28T17:41', '2026-11-29T17:41'],
+      },
+    });
+    final r = ReminderRule(
+      id: 'scene.1',
+      kind: RuleKind.scheduled,
+      title: 'Evening lights',
+      params: const {'scene': 'evening', 'sun': 'sunset', 'offset': -15, 'auto': true},
+      createdAt: at(6, 0),
+      updatedAt: at(6, 0),
+    );
+    final planned = CompanionEngine.plan([r], w.ctx(at(12, 0), forecast: f), at(12, 0), at(23, 59));
+    expect(planned.single.dueAt, at(17, 26));
+    expect(planned.single.action, {'scene': 'evening', 'auto': true});
+    // Without a weather place there is no sunset time, so nothing is planned.
+    expect(CompanionEngine.plan([r], w.ctx(at(12, 0)), at(12, 0), at(23, 59)), isEmpty);
+    expect(CompanionEngine.sunTime(f, at(0, 0, day: 29), 'sunrise', 30), '06:43');
+    // A time that would move to another day is not used.
+    expect(CompanionEngine.sunTime(f, at(0, 0), 'sunrise', -400), isNull);
+    // The default Good night message offers its scene and does not run it.
+    final night = CompanionEngine.plan(w.repo.rules(), w.ctx(at(12, 0)), at(22, 0), at(23, 0)).where((p) => p.rule.id == 'default.good_night').single;
+    expect(night.action, {'scene': 'good-night'});
+  });
+
   test('quiet hours across midnight', () {
     const q = QuietHours(start: '23:00', end: '07:00');
     expect(q.contains(at(23, 30)), isTrue);

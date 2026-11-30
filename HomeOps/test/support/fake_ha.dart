@@ -140,6 +140,17 @@ class FakeHomeAssistant {
         }
       case 'turn_off':
         put(entity, domain == 'media_player' ? 'off' : 'off');
+      case 'send_command':
+        // An Apple TV remote: wakeup / suspend act on its media player.
+        if (domain == 'remote') {
+          final player = 'media_player.${entity.substring(entity.indexOf('.') + 1)}';
+          final cmd = data['command'];
+          final cmds = cmd is List ? cmd : [cmd];
+          if (states.containsKey(player)) {
+            if (cmds.contains('suspend') || cmds.contains('turn_off')) put(player, 'off');
+            if (cmds.contains('wakeup') || cmds.contains('turn_on')) put(player, 'idle');
+          }
+        }
       case 'select_source':
         put(entity, 'playing', {'app_name': data['source'], 'source': data['source']});
       case 'media_pause':
@@ -166,6 +177,8 @@ class FakeHomeAssistant {
       'brightness': 204,
       'supported_color_modes': ['color_temp', 'hs'],
       'color_temp_kelvin': 2700,
+      'min_color_temp_kelvin': 2000,
+      'max_color_temp_kelvin': 6500,
     });
     put('media_player.echo_1', 'playing', {
       'friendly_name': 'Echo 1',
@@ -181,8 +194,9 @@ class FakeHomeAssistant {
       'friendly_name': 'Living room Apple TV',
       'app_id': null,
       'source_list': ['Neptune', 'YouTube', 'Netflix', 'Photos'],
-      'supported_features': 2048 | 128,
+      'supported_features': 2048 | 128 | 256,
     });
+    put('remote.apple_tv', 'on', {'friendly_name': 'Living room Apple TV'});
     put('sun.sun', 'above_horizon', {'friendly_name': 'Sun'});
   }
 }

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HomeOps – your homelab and smart home in one app</title>
+  <meta name="description" content="HomeOps manages your Linux homelab servers over SSH and your smart home through your own Home Assistant, on Windows, Android and iPhone. Nothing is installed on the servers; no cloud service.">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="img/logo.png" alt="" width="36" height="36"> HomeOps</a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#download">Download</a>
+    <a href="#install">Install</a>
+    <a href="#iphone">iPhone</a>
+    <a href="#privacy">Privacy</a>
+    <a href="https://github.com/Rocklerx/HomeOps">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div>
+      <h1>Your homelab and your smart home, in one app.</h1>
+      <p class="lead">HomeOps talks to your Linux servers directly over SSH and to your own Home Assistant. Nothing is installed on the servers, and no cloud service sits in between.</p>
+      <p class="actions">
+        <a class="button primary" href="#download">Download 1.4.0</a>
+        <a class="button" href="https://github.com/Rocklerx/HomeOps">Source code</a>
+      </p>
+      <p class="small">Windows 10/11 · Android 7 or newer (Fire tablets too) · iPhone (iOS 15 or newer, signed with your own free Apple ID)</p>
+    </div>
+    <img class="hero-shot" src="img/phone-overview.png" alt="HomeOps on a phone: the start page with the clock, the calendar, the weather and the servers summary" width="360" height="800">
+  </section>
+
+  <section id="features">
+    <h2>What it does</h2>
+    <div class="grid">
+      <article><h3>Servers</h3><p>Any number of servers, reached on the home network or through Tailscale. Live CPU, memory, disk, network and temperature meters, with history. Host keys are checked on first use.</p></article>
+      <article><h3>Docker and services</h3><p>Start, stop and restart containers and systemd services, read their logs. HomeOps shows success only after the server reports the new state.</p></article>
+      <article><h3>Terminal and files</h3><p>A real terminal with tabs, and a file manager with large uploads and downloads, a text editor, and videos that play in VLC straight from the server.</p></article>
+      <article><h3>Smart home</h3><p>Sockets, bulbs (whites, colours and colours of your own), Echos and the Apple TV (apps and on/off) through your own Home Assistant. A switch shows "on" only after the device confirmed it.</p></article>
+      <article><h3>Scenes</h3><p>Good morning, Movie time, Good night, Away, or your own. Run them with one tap, at a set time, or at sunrise or sunset. Undo for 30 seconds; essential devices are never switched off.</p></article>
+      <article><h3>Your day</h3><p>Clock and calendar, weather for your places with rain alerts, reminders with Done and Snooze, a medicine log, and Google Calendar and Tasks if you connect them.</p></article>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2>Download</h2>
+    <p>Version 1.4.0. All files, older versions and the SHA-256 checksums are on the <a href="https://github.com/Rocklerx/HomeOps/releases">releases page</a>.</p>
+    <div class="downloads">
+      <a class="dl" href="https://github.com/Rocklerx/HomeOps/releases/download/v1.4.0/HomeOps-Windows-1.4.0-Setup.exe"><strong>Windows installer</strong><span>HomeOps-Windows-1.4.0-Setup.exe · no administrator rights needed</span></a>
+      <a class="dl" href="https://github.com/Rocklerx/HomeOps/releases/download/v1.4.0/HomeOps-Windows-1.4.0-portable.zip"><strong>Windows portable</strong><span>HomeOps-Windows-1.4.0-portable.zip · unzip and run</span></a>
+      <a class="dl" href="https://github.com/Rocklerx/HomeOps/releases/download/v1.4.0/HomeOps-Android-1.4.0.apk"><strong>Android</strong><span>HomeOps-Android-1.4.0.apk · phones and Fire tablets</span></a>
+      <a class="dl" href="https://github.com/Rocklerx/HomeOps/releases/download/v1.4.0/HomeOps-iOS-1.4.0-unsigned.ipa"><strong>iPhone</strong><span>HomeOps-iOS-1.4.0-unsigned.ipa · sign it with your Apple ID (see below)</span></a>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <div class="grid two">
+      <article>
+        <h3>Windows</h3>
+        <ol>
+          <li>Run <code>HomeOps-Windows-1.4.0-Setup.exe</code>. It installs for your user only.</li>
+          <li>The installer is not code-signed, so Windows may say "Windows protected your PC": choose <b>More info → Run anyway</b>.</li>
+          <li>Start HomeOps from the Start menu. Updating keeps your servers and settings.</li>
+        </ol>
+      </article>
+      <article>
+        <h3>Android and Fire tablets</h3>
+        <ol>
+          <li>Download <code>HomeOps-Android-1.4.0.apk</code> on the device (or copy it there).</li>
+          <li>Open it and allow installing from that app when asked (Fire: Settings → Security &amp; Privacy → Apps from Unknown Sources).</li>
+          <li>Tap <b>Install</b>. Later versions install over it and keep your data.</li>
+        </ol>
+      </article>
+    </div>
+  </section>
+
+  <section id="iphone">
+    <h2>iPhone</h2>
+    <p>Apple only lets apps outside the App Store onto an iPhone when they are signed with an Apple ID. GitHub builds HomeOps for iPhone for free, unsigned; you sign it once with your own free Apple ID, on a Windows PC or a Mac.</p>
+    <ol>
+      <li>On a computer where you may install programs, install <b>iTunes</b> and <b>iCloud</b> from apple.com (on Windows the downloads from Apple's website, not the Microsoft Store versions), then <a href="https://sideloadly.io/">Sideloadly</a>.</li>
+      <li>Download <code>HomeOps-iOS-1.4.0-unsigned.ipa</code>.</li>
+      <li>Connect the iPhone with its cable, unlock it and tap <b>Trust</b>.</li>
+      <li>Open Sideloadly, drop the IPA file onto it, enter your Apple ID and click <b>Start</b>.</li>
+      <li>On the iPhone: <b>Settings → General → VPN &amp; Device Management</b>, tap your Apple ID and <b>Trust</b>. On iOS 16 and newer also turn on <b>Settings → Privacy &amp; Security → Developer Mode</b> (the iPhone restarts).</li>
+      <li>Open HomeOps and allow <b>Local Network</b> when it asks: that is how it reaches your servers at home.</li>
+    </ol>
+    <p class="note">With a free Apple ID the signature lasts 7 days: connect the iPhone and click Start in Sideloadly again (your data stays), or let Sideloadly refresh it by itself while the computer is on the same Wi-Fi. A free Apple ID can have 3 such apps at a time.</p>
+    <p class="note">On iPhone, HomeOps does not ring reminders (it shows them inside the app), and Google Drive sync is not in the GitHub build. Servers, terminal, files, Docker, services, the smart home, scenes and weather work as on Android.</p>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <ul>
+      <li>No HomeOps server, no account, no tracking, no advertising. This website has no cookies and loads nothing from other sites.</li>
+      <li>HomeOps connects only to your own servers (SSH), your own Home Assistant, the free Open-Meteo weather service for the places you add, and Google only if you connect your calendar or turn on sync.</li>
+      <li>Passwords, keys and tokens stay in the secure storage of each device. Sync through your own Google Drive is end-to-end encrypted with a passphrase only you know.</li>
+      <li>Nothing is installed on your servers: HomeOps uses the SSH access you already have.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>HomeOps 1.4.0 · <a href="https://github.com/Rocklerx/HomeOps">github.com/Rocklerx/HomeOps</a> · Fonts in the app: Inter, Michroma and JetBrains Mono (SIL Open Font License).</p>
+</footer>
+</body>
+</html>

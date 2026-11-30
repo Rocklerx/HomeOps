@@ -19,8 +19,10 @@ if (Test-Path $apk) {
     Write-Output "APK has CPU parts: $($abis -join ', ') - expected arm64-v8a + armeabi-v7a only. Run scripts\build_android.bat (release) again."
     exit 1
   }
-  Copy-Item $apk (Join-Path $releases 'HomeOps-Android.apk') -Force
-  Write-Output "APK copied ($($abis -join ', '))"
+  # Named with its version since 1.4.0, like the Windows files.
+  Get-ChildItem $releases -Filter 'HomeOps-Android*.apk' | Remove-Item -Force
+  Copy-Item $apk (Join-Path $releases "HomeOps-Android-$version.apk") -Force
+  Write-Output "APK copied as HomeOps-Android-$version.apk ($($abis -join ', '))"
 } else {
   Write-Output "APK not found at $apk (skipped)"
 }
@@ -39,7 +41,8 @@ foreach ($k in $extra.Keys) {
 $files = @(
   "HomeOps-Windows-$version-Setup.exe",
   "HomeOps-Windows-$version-portable.zip",
-  'HomeOps-Android.apk'
+  "HomeOps-Android-$version.apk",
+  "HomeOps-iOS-$version-unsigned.ipa"
 ) | Where-Object { Test-Path (Join-Path $releases $_) }
 
 $lines = foreach ($f in $files) {

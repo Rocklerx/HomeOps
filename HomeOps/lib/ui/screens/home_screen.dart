@@ -13,7 +13,10 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'home_settings_screen.dart';
+import 'light_sheet.dart';
 import 'scene_sheet.dart';
+
+export 'light_sheet.dart' show showLightSheet;
 
 /// Apps offered first on the Apple TV (when it has them installed).
 const quickApps = ['Neptune', 'YouTube', 'Netflix'];
@@ -367,56 +370,6 @@ class DeviceTile extends ConsumerWidget {
   }
 }
 
-/// Brightness slider and colour presets for a light.
-Future<void> showLightSheet(BuildContext context, WidgetRef ref, HomeDevice device) {
-  final home = ref.read(servicesProvider).home;
-  var level = (home.entity(device.entityId)?.brightnessPct ?? 80).toDouble();
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => ListenableBuilder(
-        listenable: home.tick,
-        builder: (ctx, _) {
-          final op = home.op(device.entityId);
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(home.nameOf(device), style: Neon.heading(ctx, size: 17)),
-                const SizedBox(height: 8),
-                Row(children: [
-                  const Icon(Icons.brightness_low, size: 18),
-                  Expanded(
-                    child: Slider(
-                      value: level.clamp(1, 100),
-                      min: 1,
-                      max: 100,
-                      divisions: 99,
-                      label: '${level.round()} %',
-                      onChanged: (v) => setState(() => level = v),
-                      onChangeEnd: (v) => unawaited(home.setLight(device.entityId, level: v.round())),
-                    ),
-                  ),
-                  Text('${level.round()} %'),
-                ]),
-                Wrap(spacing: 8, children: [
-                  for (final (c, label) in [('warm', 'Warm'), ('cool', 'Cool'), ('red', 'Red')])
-                    OutlinedButton(onPressed: () => unawaited(home.setLight(device.entityId, level: level.round(), color: c)), child: Text(label)),
-                ]),
-                const SizedBox(height: 8),
-                if (op != null)
-                  Text(op.pending ? op.label : '${op.result!.ok ? '✓' : '✗'} ${op.result!.message}',
-                      style: TextStyle(color: op.pending ? AppColors.info : (op.result!.ok ? AppColors.success : AppColors.danger))),
-              ]),
-            ),
-          );
-        },
-      ),
-    ),
-  );
-}
-
 String _since(DateTime? t) {
   if (t == null) return '';
   final now = DateTime.now();
@@ -570,7 +523,15 @@ class AppleTvCard extends ConsumerWidget {
                 ? 'Not reachable'
                 : 'Available${app != null ? ' · $app is open' : (const {'off', 'standby'}.contains(e.state) ? ' · asleep' : '')}';
     final busy = op?.pending ?? false;
-    final buttons = Wrap(spacing: 8, runSpacing: 6, children: [
+    // On / off: shown as on only when the Apple TV reported it is awake.
+    final awake = e != null && HomeService.tvAwake(e);
+    final powerLabel = awake ? 'Turn off the Apple TV' : 'Turn on the Apple TV';
+    final onPower = reachable && !busy ? () => unawaited(home.setTvPower(device.entityId, !awake)) : null;
+    final power = compact
+        ? IconButton.filledTonal(tooltip: powerLabel, onPressed: onPower, icon: Icon(Icons.power_settings_new, size: 20, color: reachable ? (awake ? AppColors.success : null) : null))
+        : IconButton(tooltip: powerLabel, onPressed: onPower, icon: Icon(Icons.power_settings_new, color: reachable ? (awake ? AppColors.success : AppColors.neutral) : null));
+    final buttons = Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (compact) power,
       for (final q in quick)
         FilledButton.tonalIcon(
           onPressed: reachable && !busy ? () => unawaited(home.launchApp(device.entityId, q)) : null,
@@ -600,9 +561,10 @@ class AppleTvCard extends ConsumerWidget {
           Icon(Icons.tv, size: 18, color: color),
           const SizedBox(width: 8),
           Expanded(child: Text(home.nameOf(device), style: Neon.heading(context, size: 15))),
-          Text(status, style: Neon.muted(context, size: 12)),
+          Flexible(child: Text(status, style: Neon.muted(context, size: 12), textAlign: TextAlign.end)),
+          power,
         ]),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         if (reachable && apps.isEmpty)
           Text('The Apple TV has not reported its apps yet.', style: Neon.muted(context, size: 12.5))
         else if (reachable && quick.isEmpty)

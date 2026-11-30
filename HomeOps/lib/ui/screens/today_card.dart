@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import '../../services/weather/weather_service.dart';
 import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../shell/app_shell.dart';
+import '../widgets/clock_widgets.dart';
 import 'home_screen.dart';
 import 'scene_sheet.dart';
 import 'weather_screen.dart';
@@ -30,7 +33,24 @@ class TodayCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(liveTickProvider);
     final services = ref.watch(servicesProvider);
+    final clock = ref.watch(settingsProvider.select((s) => s.clockWidgets));
     final now = DateTime.now();
+    // With the clock and calendar (1.4.0) the date is in the calendar, so the
+    // card is hardly taller than before.
+    final header = clock
+        ? Row(children: [
+            AnalogClockFace(onTap: () => openNightClock(context)),
+            const SizedBox(width: 8),
+            CalendarTile(date: now, onTap: () => unawaited(showMonthSheet(context, ref))),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(greetingFor(now.hour), style: Neon.heading(context, size: 16), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(DateFormat('EEEE d MMMM').format(now), style: Neon.muted(context, size: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+          ])
+        : Text('${greetingFor(now.hour)} · ${DateFormat('EEE d MMM').format(now)}', style: Neon.heading(context, size: 16));
     return ValueListenableBuilder<List<PlaceWeather>>(
       valueListenable: services.weather.state,
       builder: (context, places, _) {
@@ -46,7 +66,7 @@ class TodayCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${greetingFor(now.hour)} · ${DateFormat('EEE d MMM').format(now)}', style: Neon.heading(context, size: 16)),
+              header,
               const SizedBox(height: 8),
               InkWell(
                 borderRadius: BorderRadius.circular(8),

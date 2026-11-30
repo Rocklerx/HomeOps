@@ -143,6 +143,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           value: s.todayCard,
           onChanged: (v) => save(s.copyWith(todayCard: v)),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Clock and calendar in "Today"'),
+          subtitle: const Text('A small clock and today\'s date, like Apple\'s widgets. Tap the calendar for the month.'),
+          value: s.clockWidgets,
+          onChanged: s.todayCard ? (v) => save(s.copyWith(clockWidgets: v)) : null,
+        ),
       ]),
     ];
 

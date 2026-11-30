@@ -97,6 +97,20 @@ void main() {
           GlassLook.forTint(1, dark: false, reduce: false, refractionAvailable: false).tintAlpha);
     });
 
+    // 1.4.0: on fully clear glass the tab labels were hard to read.
+    test('clear glass softens the page a little behind tab labels only, fading out with frost', () {
+      final clear = GlassLook.forTint(0, dark: true, reduce: false, refractionAvailable: true);
+      expect(clear.blur, 0, reason: 'the bar itself stays clear');
+      expect(clear.labelBlur, 2.0);
+      expect(clear.labelTone, closeTo(-0.10, 1e-9), reason: 'a slight darkening behind light labels');
+      expect(GlassLook.forTint(0, dark: false, reduce: false, refractionAvailable: true).labelTone, greaterThan(0), reason: 'lighter behind dark labels');
+      expect(GlassLook.forTint(0.25, dark: true, reduce: false, refractionAvailable: true).labelBlur, closeTo(1.0, 1e-9));
+      expect(GlassLook.forTint(0.5, dark: true, reduce: false, refractionAvailable: true).labelBlur, 0);
+      expect(GlassLook.forTint(0, dark: true, reduce: true, refractionAvailable: true).labelBlur, 0);
+      // Without refraction the whole bar is blurred already.
+      expect(GlassLook.forTint(0, dark: true, reduce: false, refractionAvailable: false).labelBlur, 0);
+    });
+
     testWidgets('the slider and "Reduce transparency" are saved', (tester) async {
       tester.view.physicalSize = const Size(1400, 2400);
       tester.view.devicePixelRatio = 1.0;
