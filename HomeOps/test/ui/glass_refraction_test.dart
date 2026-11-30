@@ -199,22 +199,29 @@ void main() {
       markTestSkipped('Shader filters need Impeller (flutter test --enable-impeller).');
       return;
     }
-    // A single black-to-white edge at x = 200, right behind the middle tab.
-    final edge = Row(children: const [
+    // A single black-to-white edge at x = 200, right behind the middle tab
+    // (stretched: a ColoredBox without a child has no height of its own).
+    final edge = Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: const [
       Expanded(child: ColoredBox(color: Color(0xFF000000))),
       Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
     ]);
+    // The ramp below must not pass on an empty picture.
+    var sawWhite = false;
     final (red, dispose) = await tabBar(tester, background: edge, labelBlur: 1.2);
     // Across the edge the values only rise (a smooth ramp, no ripples).
     var last = -1;
     for (var x = 190; x <= 210; x++) {
       final v = red(x, 131);
       expect(v, greaterThanOrEqualTo(last - 2), reason: 'x=$x');
+      if (v > 200) sawWhite = true;
       last = v;
     }
-    // Light: a few pixels from the edge the page is as it was.
+    expect(sawWhite, isTrue);
+    // Light: a few pixels from the edge the page is as it was, and the ramp
+    // is centred on the edge (the blurred part is not shifted).
     expect(red(194, 131), lessThan(12));
     expect(red(206, 131), greaterThan(243));
+    expect(red(200, 131), inInclusiveRange(60, 200));
     dispose();
   });
 

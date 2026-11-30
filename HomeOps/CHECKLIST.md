@@ -140,6 +140,33 @@ Status per requirement of the HomeOps specification.
 | 9. The website | Done | https://rocklerx.github.io/HomeOps/ (GitHub Pages, plain HTML/CSS, no trackers); anonymous fetch checked |
 | 10. Public GitHub repository, and the iPhone app | Done | https://github.com/Rocklerx/HomeOps; iPhone IPA built by GitHub Actions; release v1.4.0 with all files. Not tested on an iPhone |
 
+## Added in 1.5.0 (owner's list, 30 Nov 2026 evening)
+
+| Requirement | Status | Notes |
+|---|---|---|
+| 1. Mount button for the external HDD, doing the work in the background | Done, needs sudo on for that server | Reads the server's own fstab line, checks the device is there, `mount <mount point>` with sudo under a lock, then checks the fstab drive is what got mounted; Not detected / Retry / Details; "Why?" (journal); safe unmount (nothing forced, refused while used); offers to restart containers that use it. Never repairs or formats. Unit tests + lab test with an image file in the lab's fstab; not tried on homeserver2 |
+| 2. Smooth second hand | Done | The analog clock sweeps (one step per second with Reduce motion) |
+| 3. No recent activity on the start page | Done | It stays on the Activity page |
+| 4. Now playing card for the Apple TV, like the Echo | Done, needs the owner's Home Assistant | Artwork, title, series SxEy / artist, app, progress, transport buttons. Tests against the stand-in; emulator |
+| 5. Apple TV volume, like the Echo | Done | Slider when the Apple TV reports its volume, else − / + (player volume step or the remote's keys); works only where the Apple TV controls the TV / sound bar (HDMI-CEC) or a HomePod |
+| 6. Shortcut to Settings → Remotes and Devices → Bluetooth, minimum clicks | Done, needs one recording | One tap after recording the way once (Settings is opened at its top first). Not tried on a real Apple TV; a tvOS update may need a new recording |
+| 7. As many Apple TV remote controls as possible | Done | Arrows, OK (hold), Back, TV, Control Center, play/pause, skip ±10 s, previous/next, top menu, volume, power |
+| 8. Messages: hideable upcoming and history with a drop-down, swipe to dismiss | Done | Folded Upcoming / History, kind + period drop-downs, grouped by day; swipe = Dismiss (Skip for important ones) with Undo. Android notifications unchanged (important ones stay until answered) |
+| 9. No separate Weather page in the navigation; open it from the Overview | Done | Weather from the weather line in "Today", with a back arrow |
+| 10. More graphical server lines (CPU, RAM, disk, temperature) on the Overview | Done | LED mini meters with the numbers |
+| 11. Smaller medicine log, joined with the daily card | Done | One row of chips in "Today" (own small card only if "Today" is off) |
+| 12. Add / edit medicine logs on past dates | Done | History → tap a day (or Another day): tick doses, set the time; synced |
+| 13. 12-hour clock | Done | Everywhere, incl. time pickers; Settings → Display → 24-hour clock |
+| 14. Calendar shows events: dots on days, details on tap | Done, needs Google Calendar connected | Calendar page: dots (up to 3), the day's events, details |
+| 15. Status bar gets the navbar's softening on Clear glass | Done | `GlassSurface(legible: true)`; Impeller pixel test |
+| 16. Softer, lighter blur | Done | 7×7 samples half a sigma apart, 1.2 px, tone −6 % / +7 %; Impeller pixel test (smooth ramp) |
+| 17. Navigation order; Services deprioritised | Done | Tabs Overview · Home · Servers · Files · More; sidebar/More: Terminal, Monitoring, Docker, Activity, Services, Settings |
+| 18. Messages only from the bell | Done | Not in the menu; back arrow to where it was opened |
+| 19. Fully functional calendar: add events, synced with Google Calendar | Done, needs the owner's Google Cloud step + "Allow changes" | Add / edit / delete in the primary Google Calendar (scope calendar.events); repeating events: this occurrence only. Tests with a stand-in Calendar API |
+| 20. Why no Google sync on the iPhone; what to use | Done | The iPhone build had no Google settings; now from encrypted GitHub secrets; sign-in inside HomeOps (SFSafariViewController + loopback). Same encrypted Drive sync. Not tested on an iPhone |
+| 21. Sync Medications from the iPhone's Health app into HomeOps | Done, experimental | Read-only HealthKit Medications (iOS 26): taken doses of linked medicines go into the medicine log (synced). Separate "health-test" IPA with the HealthKit permission; not tested on an iPhone, may not survive sideloading |
+| 22. Sleep tracker from Apple Health in the daily card | Done, experimental | Last night in "Today", Sleep page with stages and 14 nights; synced. Same limits as 21 |
+
 ## Terminal
 
 | Requirement | Status | Notes |

@@ -1,4 +1,4 @@
-# Installing HomeOps 1.4.0
+# Installing HomeOps 1.5.0
 
 **Download** the files on any device from
 https://github.com/Rocklerx/HomeOps/releases (or the website
@@ -7,26 +7,27 @@ https://rocklerx.github.io/HomeOps/), or copy them from this folder.
 Check a download against `SHA256SUMS.txt` first. In PowerShell:
 
 ```
-Get-FileHash -Algorithm SHA256 .\HomeOps-Windows-1.4.0-Setup.exe
+Get-FileHash -Algorithm SHA256 .\HomeOps-Windows-1.5.0-Setup.exe
 ```
 
-**Updating from 1.0.x to 1.3.1:** install 1.4.0 over it, as described
+**Updating from 1.0.x to 1.4.0:** install 1.5.0 over it, as described
 below. On Windows the installer replaces the old version; on Android the new
 APK installs as an update (same signing key, higher version). Your servers,
 history, stored credentials, medicines and sync settings are kept (the
 database is upgraded automatically).
 
-**New features that need a one-time setup** (Google Calendar and Tasks, the
-smart home through Home Assistant, Echo, Apple TV, backup checks): see
-`SETUP_1.3.md` in this folder; for the smart home there is also the click by
-click guide `CONNECT_HOME_DEVICES.md`. Everything else works right after
-updating.
+**New in 1.5.0 and needs a one-time step** (Google Calendar changes, the
+iPhone's Google sign-in, Apple Health, the Apple TV's Bluetooth way): see
+`SETUP_1.5.md` in this folder. The 1.3 setup (Google Calendar and Tasks, the
+smart home through Home Assistant, Echo, Apple TV, backup checks) is in
+`SETUP_1.3.md`; for the smart home there is also the click by click guide
+`CONNECT_HOME_DEVICES.md`. Everything else works right after updating.
 
 ## Windows 10 / 11 (64-bit)
 
 ### Installer (recommended)
 
-1. Run `HomeOps-Windows-1.4.0-Setup.exe` (if HomeOps is open, the installer
+1. Run `HomeOps-Windows-1.5.0-Setup.exe` (if HomeOps is open, the installer
    offers to close it). No administrator rights are needed;
    HomeOps installs for your user only, in
    `%LOCALAPPDATA%\Programs\HomeOps`.
@@ -40,13 +41,13 @@ Your servers, history and stored credentials stay in
 
 ### Portable
 
-Unzip `HomeOps-Windows-1.4.0-portable.zip` anywhere and run
+Unzip `HomeOps-Windows-1.5.0-portable.zip` anywhere and run
 `HomeOps\HomeOps.exe`. Keep all files of the folder together. Data is stored
 in the same `%APPDATA%\HomeOps\HomeOps` folder as the installed version.
 
 ## Android 7.0 or newer
 
-1. Copy `HomeOps-Android-1.4.0.apk` to the phone (or download it there).
+1. Copy `HomeOps-Android-1.5.0.apk` to the phone (or download it there).
 2. Open it. Android asks to allow installing apps from that source (your file
    manager or browser); allow it for this install.
 3. Open HomeOps. **On the phone, allow notifications** when HomeOps asks
@@ -56,12 +57,12 @@ The APK is signed with the HomeOps release key, so later versions signed with
 the same key install as updates. Google Play Protect may warn about an app
 from an unknown developer; choose to install anyway.
 
-With a PC you can also install over USB: `adb install -r HomeOps-Android-1.4.0.apk`
+With a PC you can also install over USB: `adb install -r HomeOps-Android-1.5.0.apk`
 (needs USB debugging turned on in the device's developer options).
 
 ### Amazon Fire tablets (Fire HD 10 Plus, Fire Max 11)
 
-1. Copy `HomeOps-Android-1.4.0.apk` to the tablet: connect it to a PC by USB and
+1. Copy `HomeOps-Android-1.5.0.apk` to the tablet: connect it to a PC by USB and
    copy the file into the `Download` folder, or download it with the Silk
    browser.
 2. Open the **Files** app, go to `Download` and tap the APK.
@@ -120,7 +121,7 @@ is stored in a hidden HomeOps folder in your Google Drive.
 
 **Every other device:**
 
-1. Install HomeOps 1.4.0, then **Settings → Accounts → Sync → Sign in with Google** with
+1. Install HomeOps 1.5.0, then **Settings → Accounts → Sync → Sign in with Google** with
    the same account (on Android the browser opens; after allowing, switch
    back to HomeOps).
 2. **Enter sync passphrase.** The servers of the other devices appear,
@@ -140,18 +141,26 @@ shows **Sign in with Google** again (one tap, no passphrase needed).
   key typed on the keyboard: tap **Ctrl**, then **c** sends Ctrl+C.
 - A Bluetooth or USB keyboard works as well (Ctrl, Alt and arrows included).
 
-## iPhone (new in 1.4.0)
+## iPhone (since 1.4.0)
 
 Apple only lets apps from outside the App Store onto an iPhone when they are
-signed with an Apple ID. GitHub builds `HomeOps-iOS-1.4.0-unsigned.ipa` for
+signed with an Apple ID. GitHub builds `HomeOps-iOS-1.5.0-unsigned.ipa` for
 free; you sign it once with your own free Apple ID. You need a Windows PC or
 a Mac on which you may install programs (not the work laptop: it has no
 administrator rights).
 
+**Two iPhone files in 1.5.0.** `HomeOps-iOS-1.5.0-unsigned.ipa` is the
+normal one. `HomeOps-iOS-1.5.0-health-test.ipa` is the same app with the
+Apple Health permission attached, for reading your sleep and the Health
+app's Medications (experimental, see `SETUP_1.5.md`). Try the health-test
+file first if you want Apple Health; if Sideloadly refuses it, or HomeOps
+later says it may not use Apple Health, install the unsigned one instead
+(over it; your data stays).
+
 1. On that computer install Apple's **iTunes** and **iCloud** from
    apple.com (on Windows take the downloads from Apple's website, not the
    Microsoft Store versions), then **Sideloadly** from https://sideloadly.io.
-2. Download `HomeOps-iOS-1.4.0-unsigned.ipa` from
+2. Download `HomeOps-iOS-1.5.0-unsigned.ipa` from
    https://github.com/Rocklerx/HomeOps/releases.
 3. Connect the iPhone with its cable, unlock it and tap **Trust**.
 4. Open Sideloadly, drop the IPA onto it, enter your Apple ID (e-mail) and
@@ -170,11 +179,16 @@ any more; your data stays. Connect the iPhone and click Start in Sideloadly
 again, or turn on Sideloadly's automatic refresh (the computer must be on and
 on the same Wi-Fi). A free Apple ID can have 3 such apps on a device.
 
+**Google sync on the iPhone (new in 1.5.0):** Settings → Accounts → Sync →
+Sign in with Google; the Google page opens inside HomeOps. Use the same
+account and sync passphrase as on your other devices, and your servers,
+medicines and smart-home settings come over.
+
 On iPhone, reminders show inside HomeOps but do not ring, there is no
-background check, Google Drive sync is not in the GitHub build, and network
-discovery by mDNS is not available (add servers by their address, or use
-Tailscale). Servers, terminal, files, Docker, services, the smart home,
-scenes and weather work as on Android.
+background check, and network discovery by mDNS is not available (add
+servers by their address, or use Tailscale). Servers, terminal, files,
+Docker, services, the smart home, scenes, weather, Google sync and the
+calendar work as on Android.
 
 ## First steps
 

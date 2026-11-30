@@ -42,7 +42,8 @@ void main() {
     final now = DateTime.now();
     final s = await pump(tester, (s) {
       s.companionRepo.upsertMessage(msg('a', 'Have a nice day'));
-      s.companionRepo.upsertMessage(msg('old1', 'Remember to eat dinner', state: MessageState.done, at: now.subtract(const Duration(hours: 1))));
+      // Early today (not "an hour ago": just after midnight that is yesterday).
+      s.companionRepo.upsertMessage(msg('old1', 'Remember to eat dinner', state: MessageState.done, at: DateTime(now.year, now.month, now.day, 0, 0, 1)));
       s.companionRepo.upsertMessage(msg('old2', 'Rain is expected soon', state: MessageState.dismissed, kind: RuleKind.rain, at: DateTime(now.year, now.month, now.day - 2, 9)));
     });
     // What waits is on top; the rest is folded.

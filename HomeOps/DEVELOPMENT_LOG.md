@@ -182,6 +182,58 @@ log and the neon screens.
     privacy scan first.
 - No new packages, no database change (two new settings keys).
 
+## 7c. Version 1.5.0 (1 December 2026)
+
+- The owner's list from the evening of 30 November (after trying 1.4.0):
+  - Mount button (`services/storage/drive_service.dart`): a read-only probe
+    (the server's fstab line for the mount point, `/dev/disk/by-uuid`,
+    `mountpoint`, `findmnt -P`, `df -P -B1`), then `mount -v -- <mount
+    point>` through the existing sudo path under `flock` in `/run/lock`,
+    then the probe again: success only when the fstab UUID (or device) is
+    what is mounted. Unmount only after `fuser -m` / `lsof` find nothing and
+    no running container has a bind mount there; never `-f` / `-l`. Never
+    ntfsfix / fsck / mkfs. Rejected: a root-owned helper script with a
+    sudoers rule (it installs something on the server). Tested in the lab
+    with an image file in the lab's fstab.
+  - Apple TV: now playing from the media player's attributes (series,
+    season, episode, duration, position extrapolated between reports);
+    volume via `volume_set` (slider) or `volume_up/down` / the remote's
+    volume keys; a remote sheet sending only allow-listed keys through
+    `remote.send_command` (`hold_secs`, `num_repeats`). Bluetooth shortcut:
+    `play_media` (type `app`, `com.apple.TVSettings`), Menu until the Apple
+    TV reports Settings closed, open again, Up x 8, then a key path the owner
+    records once (synced shared setting). Rejected: a hard-coded path
+    (Settings order differs between tvOS versions).
+  - Calendar page with Google Calendar writes: scope `calendar.events`
+    (instead of `calendar.events.readonly`), POST / PATCH (only the shown
+    fields, explicit nulls when switching all-day / timed) / DELETE (410 =
+    already gone); month pages cached in `google_cache` as `calendar:yyyy-MM`.
+  - Messages: Dismissible cards with Undo (`CompanionService.restore`
+    stamps the old state anew so sync takes it); folded sections.
+  - Navigation: `AppSection.navOrder`, `mobilePrimary`, `hidden` (Weather,
+    Messages, Calendar) with a back arrow to the page they were opened from;
+    hidden sections run with `TickerMode` off.
+  - 12-hour clock: `Fmt.use24h` + helpers; every displayed time goes through
+    them.
+  - Glass: the label blur uses 7 x 7 taps half a sigma apart (1.2 px); the
+    floating status line uses it over its whole text line.
+  - Apple Health (experimental): a Flutter plugin class in `AppDelegate.swift`
+    (channel `homeops/health`): sleep via `HKSampleQuery` on
+    `sleepAnalysis`; Medications (iOS 26) via
+    `HKUserAnnotatedMedicationQueryDescriptor` and `HKSampleQuery` on
+    `HKObjectType.medicationDoseEventType()`, per-object authorization. API
+    names were checked against Apple's documentation JSON. The CI makes a
+    second IPA with an ad-hoc signature carrying the HealthKit entitlement.
+  - iPhone Google sign-in: the Google client comes from encrypted GitHub
+    Actions secrets (set with a libsodium sealed box); the sign-in page opens
+    in SFSafariViewController so HomeOps stays in front for its 127.0.0.1
+    answer.
+- A bug found by a new pixel test turned out to be the test's own
+  backdrop (a ColoredBox without a child has no height in a Row); the
+  shader was right.
+- No new packages, no database change (new keys in shared settings and the
+  Google cache).
+
 ## 8. Builds
 
 - Windows: release build with the portable toolchain, packaged as a per-user

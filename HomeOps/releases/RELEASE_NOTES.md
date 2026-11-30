@@ -1,3 +1,181 @@
+# HomeOps 1.5.0 (build 9)
+
+Released 1 December 2026. Install it over any earlier version (1.0.x to
+1.4.0); your servers, history, stored credentials, medicines, smart-home
+devices, scenes and sync settings are kept.
+
+HomeOps manages your Linux homelab servers directly over SSH and SFTP, on the
+LAN or through Tailscale, and your smart home through your own Home
+Assistant. There is no HomeOps server, and nothing is installed on your
+servers. 1.5.0 is the list you sent on the evening of 30 November after
+trying 1.4.0. A few things need a one-time step from you: see
+**`SETUP_1.5.md`** (Google Calendar changes, the iPhone sign-in, Apple
+Health, the Apple TV's Bluetooth way).
+
+## New in 1.5.0
+
+### Mount the external drive from HomeOps
+
+- When a drive is listed in the server's own `/etc/fstab` but not mounted
+  (as happened on homeserver2), HomeOps offers **Mount**: on the "… is not
+  connected" message, on the server's card on the Servers page, and on the
+  drive's panel in the server's Overview.
+- What it does is what you did by hand: it reads the server's fstab line
+  for that mount point, checks that the drive is plugged in (its UUID is
+  there), runs `mount <mount point>` with your sudo, and then checks that
+  **the drive from fstab** is what got mounted (and shows its size). The
+  button says **Mounting…** while it works, then **Mounted and checked**,
+  or why not (**Not detected** → plug it in and press **Check again**;
+  **Retry mount**; something else mounted there; not in fstab), with the
+  server's own words under **Details**.
+- HomeOps never repairs or formats a drive (no ntfsfix, fsck or mkfs), never
+  mounts a drive that is not in fstab, and only one mount runs at a time
+  (also from two devices). If the drive "was not closed properly" (NTFS),
+  it tells you what to do instead.
+- After mounting it lists the containers that were running without the
+  drive (for example Nextcloud) and offers **Restart them**.
+- **Why?** shows the system's own messages about the drive since the last
+  boot (its mount unit, and the kernel's USB and disk lines), so you can
+  see when and why it went away.
+- **Safely unmount** (for unplugging): only when no program and no running
+  container uses the drive; nothing is ever forced.
+- Nothing to set up and nothing installed on the server; sudo must be on for
+  that server in HomeOps (as for starting services).
+
+### Apple TV: now playing, volume, a remote, and one tap to Bluetooth
+
+- The Apple TV card shows **what is playing**, like the Echo card: picture,
+  title, series with season and episode (or artist), the app, and how far
+  it is. Play / pause, previous / next and back / forward 10 seconds.
+- **Volume**: a slider when the Apple TV reports its volume (with a
+  HomePod), otherwise **−** and **+**, which work when the Apple TV controls
+  your TV or sound bar (HDMI-CEC).
+- **Remote**: arrows and OK (hold OK for the long press; hold an arrow to
+  scroll fast), Back, TV, Control Center, play / pause, skipping, top menu,
+  volume and power.
+- **Bluetooth shortcut** for your sound bar: record the way once (Remote →
+  "Record the way": HomeOps opens Settings at the top, you go to Remotes and
+  Devices → Bluetooth with the HomeOps remote, Save). From then on one tap
+  on **Bluetooth** (on the Apple TV card and in "Today") wakes the Apple TV,
+  opens Settings at the top and follows your way there. It is recorded
+  rather than built in because the order of the Settings list changes
+  between tvOS versions; record it again after a tvOS update if it ends up
+  in the wrong place.
+
+### Calendar: events on the month, and adding them
+
+- The calendar in "Today" now opens a **Calendar page**: the month with a
+  **dot on every day that has events** (up to three dots), and the events
+  of the day you tap with their details (time, place, notes). Swipe or use
+  the arrows for other months.
+- **Add, change and delete** events right there; they are saved in your
+  Google Calendar (primary calendar), so the Google Calendar app and your
+  other devices show them. Changing an event only touches title, time,
+  place and notes (guests and reminders stay); for a repeating event, only
+  that occurrence changes.
+- This needs one new Google permission: press **Allow changes** on the
+  Calendar page (or in Settings → Accounts) once on each device, after the
+  one-time Google Cloud step in `SETUP_1.5.md`. Until then the calendar
+  still shows your events.
+
+### A calmer Messages page
+
+- Messages opens only from the **bell** (no longer in the menu), with a back
+  arrow to where you came from.
+- On top: what needs you. **Swipe a message sideways** to dismiss it (an
+  important one is skipped), with **Undo** for a few seconds.
+- **Upcoming today** and **History** are folded away; tap to open. The
+  history has two drop-downs (which kind of message; today, 7, 30 or 90
+  days) and is grouped by day.
+
+### Navigation
+
+- Phone tabs: **Overview · Home · Servers · Files · More**. In More and in
+  the sidebar: Terminal, Monitoring, Docker, Activity, then Services and
+  Settings.
+- **Weather** opens from the weather line in "Today", **Calendar** from the
+  calendar, **Messages** from the bell; each has a back arrow.
+
+### Start page
+
+- **Recent activity** left the start page (it is on the Activity page).
+- The **servers' lines** show small LED meters for **CPU, RAM, disk and
+  temperature** next to the numbers.
+- The **medicine log** is one small row of chips inside "Today" (tap when
+  taken, tap again to undo). Its own card appears only if you turn "Today"
+  off.
+- The clock's **second hand sweeps smoothly** instead of ticking.
+
+### Medicine log: past days
+
+- In the medicine history (the calendar button on the medicine row) tap a
+  day, or **Another day** (up to two years back), to tick what was taken
+  and set the time. A new tick uses the time of that dose's reminder.
+
+### 12-hour clock
+
+- All times are on the 12-hour clock ("9:30 PM"): reminders, rules, quiet
+  hours, the night clock, the weather, the backups, the history. The time
+  pickers too. **Settings → Display → 24-hour clock** switches back.
+
+### Softer glass
+
+- On **Clear** glass the softening behind the tab labels is lighter and
+  smooth (no steps), and the floating status line above the tab bar now
+  gets the same softening behind its text.
+
+### iPhone: Google sync and Calendar
+
+- The iPhone app now has the Google sign-in, so it uses the **same encrypted
+  Google Drive sync** as your other devices: your servers, medicines,
+  rules, scenes and smart-home settings come over, and what you enter on
+  the iPhone reaches the others. The sign-in page opens inside HomeOps.
+  (In 1.4.0 the iPhone build had no Google settings: they were not on
+  GitHub yet.)
+
+### Apple Health (experimental, iPhone)
+
+- **Settings → Accounts → Apple Health → Connect** (on the iPhone) lets
+  HomeOps **read** your sleep and the doses you log in the Health app's
+  **Medications** (iOS 26). HomeOps never writes to Health.
+- Doses you mark as taken in Health go into HomeOps' medicine log once you
+  link each Health medicine to a HomeOps medicine (or add it as a new one).
+  Before 3 PM counts as morning, later as night. Your own HomeOps entries
+  are never changed.
+- **Sleep**: last night in "Today" (time asleep, from – to, and the stages
+  when you wear an Apple Watch), and a Sleep page with the stages and the
+  last 14 nights. Nights and doses reach your other devices with the sync.
+- This could not be tried on a real iPhone here. Apple Health needs a
+  permission that the sideloading tool must keep, so there are **two iPhone
+  files**: `-unsigned.ipa` (as before, always installs) and
+  `-health-test.ipa` (carries the Health permission). If the second one
+  does not install or Health says it may not be used, keep the first one;
+  everything else is the same.
+
+## Packages (1.5.0)
+
+| File | Platform |
+|---|---|
+| `HomeOps-Windows-1.5.0-Setup.exe` | Windows 10 (1809) / 11, x64. Per-user installer, no administrator rights needed |
+| `HomeOps-Windows-1.5.0-portable.zip` | Windows 10 / 11, x64. Unzip and run `HomeOps.exe` |
+| `HomeOps-Android-1.5.0.apk` | Android 7.0 and newer phones and tablets (ARM: arm64-v8a, armeabi-v7a) |
+| `HomeOps-iOS-1.5.0-unsigned.ipa` | iPhone, iOS 15 or newer. Unsigned: sign and install it with your own Apple ID (Sideloadly) |
+| `HomeOps-iOS-1.5.0-health-test.ipa` | The same iPhone app with the Apple Health permission (experimental, see "Apple Health" above) |
+| `SETUP_1.5.md` | One-time steps for 1.5.0: Google Calendar changes, the iPhone, Apple Health, the Apple TV's Bluetooth way, the Mount button |
+| `SETUP_1.3.md` | One-time setup: Google Calendar/Tasks, Home Assistant, Smart Life, Echo, Apple TV, backups |
+| `CONNECT_HOME_DEVICES.md` | Click-by-click guide for the smart home |
+| `homeassistant-docker-compose.yml` | Home Assistant for C1 (used in `SETUP_1.3.md`) |
+
+All of them are also on https://github.com/Rocklerx/HomeOps/releases.
+Checksums are in `SHA256SUMS.txt`, installation steps in `INSTALL.md`.
+
+## Testing (1.5.0)
+
+The test results of 1.5.0 are added here when the release is published.
+
+---
+
+
 # HomeOps 1.4.0 (build 8)
 
 Released 30 November 2026. Install it over any earlier version (1.0.x to

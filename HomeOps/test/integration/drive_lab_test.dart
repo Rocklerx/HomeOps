@@ -30,8 +30,11 @@ bool _probeLab() {
 final bool _canControl = Platform.isWindows && labHost == '127.0.0.1';
 final Object labSkip = !_probeLab() ? 'HomeOpsTestLab is not reachable at $labHost:$labPort' : (_canControl ? false : 'needs wsl.exe to prepare the lab');
 
+/// Runs [command] as root in the lab. `--exec`: the script reaches `sh -c`
+/// as one piece (with `--` wsl.exe hands it to the default shell first,
+/// which splits a script of several lines).
 Future<String> labRoot(String command) async {
-  final r = await Process.run('wsl', ['-d', 'HomeOpsTestLab', '-u', 'root', '--', 'sh', '-c', command]);
+  final r = await Process.run('wsl', ['-d', 'HomeOpsTestLab', '-u', 'root', '--exec', 'sh', '-c', command]);
   return '${r.stdout}${r.stderr}'.trim();
 }
 
@@ -48,8 +51,9 @@ echo 'UUID=00000000-0000-4000-8000-00000000abcd $absent ext4 nofail 0 0' >> /etc
 echo ready
 ''';
 
+// "[s]leep": the pattern must not match this script's own command line.
 const _cleanup = '''
-pkill -f 'sleep 27' 2>/dev/null || true
+pkill -f '[s]leep 27' 2>/dev/null || true
 umount $mount 2>/dev/null || true
 sed -i '/homeops-test\\|homeops-absent/d' /etc/fstab
 rm -f /var/tmp/homeops-test.img
@@ -100,7 +104,7 @@ void main() {
       expect(busy.message, tools.isEmpty ? contains('neither fuser nor lsof') : contains('programs still use the drive'));
       expect(await labRoot('mountpoint -q $mount && echo yes'), 'yes');
 
-      await labRoot("pkill -f 'sleep 27' || true");
+      await labRoot("pkill -f '[s]leep 27' || true");
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (tools.isNotEmpty) {
         final u = await s.drives.unmount(lab, mount);
@@ -131,7 +135,7 @@ void main() {
       await labRoot("setsid flock /run/lock/homeops-mount.lock sleep 27 >/dev/null 2>&1 </dev/null &");
       await Future<void>.delayed(const Duration(milliseconds: 600));
       final r = await s.drives.mount(lab, mount);
-      await labRoot("pkill -f 'sleep 27' || true");
+      await labRoot("pkill -f '[s]leep 27' || true");
       expect(r.success, isFalse);
       expect(r.message, contains('Another mount or unmount is running'));
     });

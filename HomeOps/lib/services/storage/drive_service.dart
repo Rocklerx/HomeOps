@@ -266,7 +266,8 @@ class DriveService {
   Future<DriveCheck> check(ServerConfig server, String mount) async {
     _require(mount);
     try {
-      final r = await _connections.of(server).run(probeScript(mount), timeout: const Duration(seconds: 20));
+      // Always on the owner's request: may ask to approve a new host key.
+      final r = await _connections.of(server).run(probeScript(mount), interactive: true, timeout: const Duration(seconds: 20));
       return parseProbe(mount, r.stdout);
     } on ConnectionFailure catch (f) {
       return DriveCheck(mount: mount, state: DriveState.unknown, message: f.message);
@@ -380,6 +381,7 @@ class DriveService {
       final r = await conn.run(
         "command -v docker >/dev/null 2>&1 || exit 0; docker ps -aq --no-trunc 2>/dev/null | xargs -r docker inspect --format '{{.Name}}|{{.State.Status}}|{{range .Mounts}}{{.Source}};{{end}}' 2>/dev/null; true",
         privileged: conn.dockerNeedsSudo && conn.usesSudo,
+        interactive: true,
         timeout: const Duration(seconds: 30),
       );
       return parseContainers(mount, r.stdout);

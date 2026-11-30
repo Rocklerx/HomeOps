@@ -22,6 +22,14 @@ Future<void> main(List<String> args) async {
   }
   await ha.start(port: int.parse(arg('port', '18123')));
   stdout.writeln('FAKE_HA_READY 127.0.0.1:${ha.port} deaf=${ha.deaf.join(',')}');
+  // Every service call in one line (the emulator check reads them).
+  var seen = 0;
+  Timer.periodic(const Duration(milliseconds: 500), (_) {
+    for (; seen < ha.calls.length; seen++) {
+      final c = ha.calls[seen];
+      stdout.writeln('CALL ${c['domain']}.${c['service']} ${(c['target'] as Map?)?['entity_id'] ?? ''} ${c['service_data'] ?? ''}');
+    }
+  });
   final minutes = int.parse(arg('minutes', '30'));
   final timer = Timer(Duration(minutes: minutes), () async {
     stdout.writeln('FAKE_HA_STOP after $minutes min, ${ha.calls.length} service calls');
