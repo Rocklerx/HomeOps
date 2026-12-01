@@ -72,13 +72,66 @@ void main() {
     final w = _World();
     addTearDown(w.db.close);
     final rules = w.repo.rules();
-    expect(rules.length, 13);
+    expect(rules.length, 12);
     expect(rules.first.id, 'default.good_morning');
     expect(rules.where((r) => r.important).map((r) => r.kind), containsAll([RuleKind.medicine, RuleKind.serverOffline, RuleKind.backup]));
+    // 1.5.1 (the owner): no "Take a break"; the friendly ones are greetings.
+    expect(w.repo.rule('default.break'), isNull);
+    expect([for (final r in rules) if (CompanionEngine.isGreeting(r)) r.id], ['default.good_morning', 'default.nice_day', 'default.dinner', 'default.good_night']);
     w.repo.deleteRule('default.nice_day');
     w.repo.ensureDefaults();
     expect(w.repo.rule('default.nice_day'), isNull);
-    expect(w.repo.rules().length, 12);
+    expect(w.repo.rules().length, 11);
+  });
+
+  // 1.5.1: the owner does not want Good morning, Take a break, Good night,
+  // Remember to eat dinner "and all" as notifications.
+  test('from 1.5.0: Take a break goes, the friendly messages become greetings, an automatic scene time stays', () {
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+    final shared = SharedSettings(db);
+    final repo = CompanionRepository(db, shared);
+    shared.set('companion.defaults', '1');
+    final t = at(6, 0);
+    ReminderRule r(String id, RuleKind kind, String title, {List<String> times = const [], Map<String, Object?> params = const {}, bool important = false}) =>
+        ReminderRule(id: id, kind: kind, title: title, times: times, params: params, important: important, createdAt: t, updatedAt: t);
+    repo.upsertRule(r('default.good_morning', RuleKind.scheduled, 'Good morning', times: ['07:30'], params: {'context': 'morning', 'scene': 'good-morning'}));
+    repo.upsertRule(r('default.nice_day', RuleKind.scheduled, 'Have a nice day', times: ['09:00']));
+    repo.upsertRule(r('default.dinner', RuleKind.scheduled, 'Dinner at eight', times: ['20:15'], important: true));
+    repo.upsertRule(r('default.break', RuleKind.breaks, 'Take a break', params: {'every': 120, 'from': '10:00', 'to': '18:00'}));
+    repo.upsertRule(r('default.good_night', RuleKind.scheduled, 'Good night', times: ['22:30'], params: {'context': 'night', 'scene': 'good-night', 'auto': true}));
+    repo.upsertRule(r('default.medicine_night', RuleKind.medicine, 'Night tablets?', times: ['21:30'], important: true, params: {'slot': 'night'}));
+    // An open "Take a break" from before the update.
+    repo.upsertMessage(AppMessage(id: 'default.break:20261128:1200', ruleId: 'default.break', kind: RuleKind.breaks, title: 'Take a break', dueAt: at(12, 0), state: MessageState.active, createdAt: at(12, 0), updatedAt: at(12, 0)));
+
+    repo.ensureDefaults(now: at(12, 1));
+    expect(shared.get('companion.defaults'), '2');
+    expect(repo.rule('default.break'), isNull);
+    for (final id in ['default.good_morning', 'default.nice_day', 'default.dinner', 'default.good_night']) {
+      final g = repo.rule(id)!;
+      expect(CompanionEngine.isGreeting(g), isTrue, reason: id);
+      expect(g.paramText('scene', ''), isEmpty, reason: '$id offers no scene any more');
+      expect(g.important, isFalse);
+    }
+    // His own changes stay (title, time).
+    expect(repo.rule('default.dinner')!.title, 'Dinner at eight');
+    expect(repo.rule('default.dinner')!.times, ['20:15']);
+    expect(repo.rule('default.good_morning')!.paramText('context', ''), 'morning');
+    // "Run it by itself" was automation, not a notification: kept.
+    final auto = repo.rule('default.good_night.scene')!;
+    expect(auto.paramText('scene', ''), 'good-night');
+    expect(auto.paramFlag('auto', false), isTrue);
+    expect(auto.times, ['22:30']);
+    expect(repo.rule('default.good_morning.scene'), isNull, reason: 'it only reminded');
+    expect(repo.rule('default.medicine_night')!.important, isTrue, reason: 'other rules unchanged');
+    expect(repo.rules().length, 6);
+    // No second run.
+    repo.ensureDefaults(now: at(12, 2));
+    expect(repo.rules().length, 6);
+    // The open "Take a break" goes with its rule.
+    final existing = {for (final m in repo.history(since: at(0, 0))) m.id: m};
+    final d = CompanionEngine.decide(repo.rules(), CompanionContext(now: at(12, 3)), existing);
+    expect(d.resolve['default.break:20261128:1200'], 'Rule removed');
   });
 
   // 1.4.0: scenes can run at a time or at sunrise / sunset.
@@ -114,9 +167,8 @@ void main() {
     expect(CompanionEngine.sunTime(f, at(0, 0, day: 29), 'sunrise', 30), '06:43');
     // A time that would move to another day is not used.
     expect(CompanionEngine.sunTime(f, at(0, 0), 'sunrise', -400), isNull);
-    // The default Good night message offers its scene and does not run it.
-    final night = CompanionEngine.plan(w.repo.rules(), w.ctx(at(12, 0)), at(22, 0), at(23, 0)).where((p) => p.rule.id == 'default.good_night').single;
-    expect(night.action, {'scene': 'good-night'});
+    // 1.5.1: the default Good night is a greeting, not a message.
+    expect(CompanionEngine.plan(w.repo.rules(), w.ctx(at(12, 0)), at(22, 0), at(23, 0)).where((p) => p.rule.id == 'default.good_night'), isEmpty);
   });
 
   test('quiet hours across midnight', () {
@@ -175,25 +227,66 @@ void main() {
     expect(woke.wake.single.id, next, reason: 'a snoozed message rings again');
   });
 
-  test('a message at a set time appears once, only near its time, with the morning summary', () {
+  test('a message at a set time appears once, only near its time', () {
+    final w = _World();
+    addTearDown(w.db.close);
+    w.repo.upsertRule(ReminderRule(id: 'custom.1', kind: RuleKind.scheduled, title: 'Water the plants', times: const ['07:30'], createdAt: at(6, 0), updatedAt: at(6, 0)));
+    final d = w.step(at(7, 31));
+    expect(d.create.map((p) => p.rule.id), ['custom.1'], reason: 'the greetings make no messages');
+    expect(w.step(at(7, 40)).create, isEmpty);
+    // Opening the app at 10:00 does not show an old message.
+    final w2 = _World();
+    addTearDown(w2.db.close);
+    w2.repo.upsertRule(ReminderRule(id: 'custom.1', kind: RuleKind.scheduled, title: 'Water the plants', times: const ['07:30'], createdAt: at(6, 0), updatedAt: at(6, 0)));
+    expect(w2.step(at(10, 0)).create, isEmpty);
+  });
+
+  // 1.5.1: shown "below Good afternoon greeting or instead of" it.
+  test('greetings: the friendly messages are the greeting of "Today", for 3 hours or until the next one', () {
     final w = _World();
     addTearDown(w.db.close);
     final f = _rainAt('12:30');
-    final d = w.step(at(7, 31), forecast: f);
-    final morning = d.create.where((p) => p.rule.id == 'default.good_morning').single;
+    GreetingLine? g(DateTime now, {Forecast? forecast}) => CompanionEngine.greetingAt(w.repo.rules(), w.ctx(now, forecast: forecast));
+    // Saturday 28 November.
+    expect(g(at(7, 0)), isNull, reason: 'none yet: "Good morning" from the clock');
+    final morning = g(at(7, 31), forecast: f)!;
     expect(morning.title, 'Good morning');
-    expect(morning.body, contains('31° / 24°'));
-    expect(w.step(at(7, 40), forecast: f).create.where((p) => p.rule.id == 'default.good_morning'), isEmpty);
-    // Opening the app at 10:00 does not show an old "Good morning".
-    final w2 = _World();
-    addTearDown(w2.db.close);
-    expect(w2.step(at(10, 0)).create.where((p) => p.rule.id == 'default.good_morning'), isEmpty);
+    expect(morning.at, at(7, 30));
+    expect(morning.body, contains('31° / 24°'), reason: 'with what the day brings');
+    expect(g(at(10, 29))!.title, 'Good morning', reason: 'no "Have a nice day" on Saturdays');
+    expect(g(at(10, 31)), isNull, reason: 'three hours later: "Good morning" from the clock again');
+    // Monday 30 November: "Have a nice day" takes over at 09:00.
+    expect(g(at(9, 5, day: 30))!.title, 'Have a nice day');
+    expect(g(at(20, 10))!.title, 'Remember to eat dinner');
+    final night = g(at(22, 40), forecast: f)!;
+    expect(night.title, 'Good night');
+    expect(night.body, contains('Tomorrow:'));
+    expect(g(at(0, 40, day: 29))!.title, 'Good night', reason: 'still after midnight');
+    expect(g(at(1, 31, day: 29)), isNull);
+    // A greeting of his own, with its own text; switched off = not shown.
+    w.repo.upsertRule(ReminderRule(id: 'custom.g', kind: RuleKind.scheduled, title: 'Time for a walk', body: 'Before it gets dark', times: const ['16:00'], params: const {'greeting': true}, createdAt: at(6, 0), updatedAt: at(6, 0)));
+    expect(g(at(16, 5))!.body, 'Before it gets dark');
+    w.repo.upsertRule(w.repo.rule('custom.g')!.copyWith(enabled: false));
+    expect(g(at(16, 5)), isNull);
+    // Never a message or a planned notification, and an old open one goes.
+    expect(w.step(at(7, 31), forecast: f).create, isEmpty);
+    expect(CompanionEngine.plan(w.repo.rules(), w.ctx(at(6, 0)), at(6, 0), at(23, 59)).where((p) => CompanionEngine.isGreeting(p.rule)), isEmpty);
+    w.repo.upsertMessage(AppMessage(id: 'default.dinner:20261128:2000', ruleId: 'default.dinner', kind: RuleKind.scheduled, title: 'Remember to eat dinner', dueAt: at(20, 0), state: MessageState.active, createdAt: at(20, 0), updatedAt: at(20, 0)));
+    expect(w.step(at(20, 5)).resolve.keys, contains('default.dinner:20261128:2000'));
   });
 
-  test('take a break: every two hours inside the window, on weekdays only', () {
+  test('take a break (a rule kind for his own rules): every two hours inside the window, on weekdays only', () {
     final w = _World();
     addTearDown(w.db.close);
-    final breaks = w.repo.rule('default.break')!;
+    final breaks = ReminderRule(
+      id: 'custom.break',
+      kind: RuleKind.breaks,
+      title: 'Stretch',
+      days: const [1, 2, 3, 4, 5],
+      params: const {'every': 120, 'from': '10:00', 'to': '18:00'},
+      createdAt: at(6, 0),
+      updatedAt: at(6, 0),
+    );
     final monday = DateTime(2026, 11, 30);
     final planned = CompanionEngine.plan([breaks], w.ctx(monday), monday, DateTime(2026, 11, 30, 23, 59));
     expect(planned.map((p) => p.dueAt.hour), [12, 14, 16, 18]);
@@ -262,16 +355,18 @@ void main() {
     final w = _World();
     addTearDown(w.db.close);
     w.meds.create(name: 'Medicine A', slots: [DoseSlot.morning]);
-    // Move "Good morning" into the quiet hours: it waits until 07:00.
-    w.repo.upsertRule(w.repo.rule('default.good_morning')!.copyWith(times: ['06:30']));
+    // A message of his own in the quiet hours: it waits until 07:00.
+    w.repo.upsertRule(ReminderRule(id: 'custom.1', kind: RuleKind.scheduled, title: 'Water the plants', times: const ['06:30'], createdAt: at(4, 0), updatedAt: at(4, 0)));
     var now = at(5, 0);
     final n = SilentNotifier();
     final s = CompanionService(db: w.db, repo: w.repo, meds: w.meds, context: (t) => w.ctx(t), ringHere: () => true, notifier: n, clock: () => now);
     addTearDown(s.dispose);
     await s.run();
-    final morning = n.planned.where((x) => x.key.startsWith('default.good_morning:20261128')).single;
+    final morning = n.planned.where((x) => x.key.startsWith('custom.1:20261128')).single;
     expect(morning.at, at(7, 0), reason: 'quiet hours end at 07:00');
-    expect(n.planned.where((x) => x.key.startsWith('default.good_morning:20261129')).single.at, at(7, 0, day: 29), reason: '36 hours ahead');
+    expect(n.planned.where((x) => x.key.startsWith('custom.1:20261129')).single.at, at(7, 0, day: 29), reason: '36 hours ahead');
+    // 1.5.1: greetings are never notifications.
+    expect(n.planned.where((x) => x.key.startsWith('default.good_morning') || x.key.startsWith('default.good_night') || x.key.startsWith('default.dinner')), isEmpty);
     final med = n.planned.where((x) => x.key == 'default.medicine_morning:20261128:0930').toList();
     expect(med.first.at, at(9, 30));
     expect(med.length, 9, reason: 'first + 8 repeats every 15 minutes');

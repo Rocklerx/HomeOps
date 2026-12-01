@@ -190,6 +190,29 @@ class PlannedMessage {
       );
 }
 
+/// The greeting of "Today" (1.5.1): a friendly message (Good morning, Have
+/// a nice day, Remember to eat dinner, Good night) shown in place of "Good
+/// afternoon", instead of a notification.
+@immutable
+class GreetingLine {
+  const GreetingLine({required this.title, this.body = '', required this.ruleId, required this.at});
+  final String title;
+
+  /// The rule's own text, or what the morning / night brings (weather,
+  /// first event, medicines).
+  final String body;
+  final String ruleId;
+
+  /// When its time came.
+  final DateTime at;
+
+  @override
+  bool operator ==(Object other) => other is GreetingLine && other.title == title && other.body == body && other.ruleId == ruleId && other.at == at;
+
+  @override
+  int get hashCode => Object.hash(title, body, ruleId, at);
+}
+
 /// What to change now.
 @immutable
 class CompanionDecision {
@@ -244,17 +267,51 @@ abstract final class CompanionEngine {
     return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   }
 
+  /// A greeting rule (1.5.1): shown in "Today", never a message.
+  static bool isGreeting(ReminderRule r) => r.kind == RuleKind.scheduled && r.paramFlag('greeting', false);
+
+  /// How long a greeting stays after its time (unless a later one comes).
+  static const greetingHold = Duration(hours: 3);
+
+  /// The times ("HH:mm") of a message at set times on [day]. A scene time
+  /// (1.4.0) can follow the sun: sunrise or sunset at the main weather
+  /// place, plus or minus some minutes.
+  static List<String> _timesOn(ReminderRule r, CompanionContext c, DateTime day) {
+    final sun = r.paramText('sun', '');
+    return sun.isEmpty ? r.times : [?sunTime(c.forecast, day, sun, r.param('offset', 0))];
+  }
+
+  /// The greeting of "Today" now: the newest greeting whose time came less
+  /// than [greetingHold] ago (also last night's, after midnight); null when
+  /// there is none, then "Today" says "Good afternoon" and the like.
+  static GreetingLine? greetingAt(List<ReminderRule> rules, CompanionContext c) {
+    final now = c.now;
+    GreetingLine? best;
+    for (final r in rules) {
+      if (!r.enabled || !isGreeting(r)) continue;
+      for (final back in const [1, 0]) {
+        final day = DateTime(now.year, now.month, now.day - back);
+        if (!r.onDay(day)) continue;
+        for (final t in _timesOn(r, c, day)) {
+          if (!ReminderRule.isTime(t)) continue;
+          final at = ReminderRule.at(day, t);
+          if (at.isAfter(now) || now.difference(at) >= greetingHold) continue;
+          if (best != null && !at.isAfter(best.at)) continue;
+          best = GreetingLine(title: r.title, body: r.body.isNotEmpty ? r.body : _contextBody(r, c, day), ruleId: r.id, at: at);
+        }
+      }
+    }
+    return best;
+  }
+
   /// Messages of time-based rules on [day].
   static List<PlannedMessage> _forDay(ReminderRule r, CompanionContext c, DateTime day) {
     final key = '${r.id}:${_day.format(day)}';
     final end = DateTime(day.year, day.month, day.day, 23, 59);
     switch (r.kind) {
       case RuleKind.scheduled:
-        if (!r.onDay(day)) return const [];
-        // A scene time (1.4.0) can follow the sun: sunrise or sunset at the
-        // main weather place, plus or minus some minutes.
-        final sun = r.paramText('sun', '');
-        final times = sun.isEmpty ? r.times : [?sunTime(c.forecast, day, sun, r.param('offset', 0))];
+        if (!r.onDay(day) || isGreeting(r)) return const [];
+        final times = _timesOn(r, c, day);
         return [
           for (final t in times)
             PlannedMessage(
@@ -385,8 +442,20 @@ abstract final class CompanionEngine {
       }
     }
     // A medicine message whose doses are logged, or a time-based one whose
-    // time is over and that is not important: no longer needed.
+    // time is over and that is not important: no longer needed. 1.5.1: a
+    // message of a rule that is now a greeting, or of a time-based rule that
+    // was removed ("Take a break"), goes too.
+    final byId = {for (final r in rules) r.id: r};
     for (final m in existing.values.where((m) => m.state.open)) {
+      final rule = m.ruleId == null ? null : byId[m.ruleId];
+      if (rule != null && isGreeting(rule)) {
+        resolve[m.id] = 'Shown in the greeting';
+        continue;
+      }
+      if (m.ruleId != null && rule == null && const {RuleKind.scheduled, RuleKind.breaks, RuleKind.tasks}.contains(m.kind) && !m.important) {
+        resolve[m.id] = 'Rule removed';
+        continue;
+      }
       if (m.kind == RuleKind.medicine) {
         final slot = DoseSlot.values.where((s) => s.name == m.action['slot']).firstOrNull;
         final day = m.action['day'];

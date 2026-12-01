@@ -6,6 +6,13 @@ import 'package:homeops/data/medication_repository.dart';
 import 'package:homeops/data/repositories.dart';
 import 'package:homeops/services/health/health_service.dart';
 
+/// Waits (real time) until [ok].
+Future<void> _until(bool Function() ok) async {
+  for (var i = 0; i < 200 && !ok(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
 /// 1.5.0: Apple Health (sleep and Medications) as HomeOps reads it; the
 /// iPhone side is a stand-in channel with made-up records.
 void main() {
@@ -57,19 +64,25 @@ void main() {
     final calls = <MethodCall>[];
     const channel = MethodChannel('test/health');
     var doses = <Map<String, Object?>>[];
+    var entitled = 'yes';
+    Map<String, Object?> medsAnswer = {'ok': true};
 
     setUp(() {
       db = AppDatabase.inMemory();
       meds = MedicationRepository(db);
       calls.clear();
       doses = [];
+      entitled = 'yes';
+      medsAnswer = {'ok': true};
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
         calls.add(c);
         switch (c.method) {
           case 'available':
-            return {'health': true, 'medications': true};
+            return {'health': true, 'medications': true, 'entitled': entitled};
           case 'authorize':
-            return {'ok': true, 'medications': true};
+            return {'ok': true};
+          case 'authorizeMedications':
+            return medsAnswer;
           case 'sleep':
             return [
               {'start': DateTime(2026, 11, 30, 23, 10).millisecondsSinceEpoch, 'end': DateTime(2026, 12, 1, 6, 40).millisecondsSinceEpoch, 'value': 1, 'source': 'iPhone'},
@@ -96,10 +109,66 @@ void main() {
       await h.connect();
       expect(h.status.value.on, isTrue);
       expect(h.status.value.error, isNull);
+      // 1.5.1: sleep first, then the medications, each on its own.
+      expect(calls.map((c) => c.method), ['available', 'authorize', 'authorizeMedications', 'sleep', 'doses']);
+      expect(SettingsRepository(db).all()[HealthService.stepKey], '', reason: 'every step finished');
       final last = h.lastNight()!;
       expect(last.day, '2026-12-01');
       expect(last.asleep, 7 * 60 + 30);
       expect(SharedSettings(db).get(HealthService.sleepKey), contains('2026-12-01'));
+    });
+
+    // 1.5.1: "If i click connect in apple health the app closes".
+    test('a copy without the Health permission never calls Apple Health', () async {
+      entitled = 'no';
+      await h.start();
+      expect(h.status.value.entitled, 'no');
+      await h.connect();
+      expect(calls.map((c) => c.method), ['available']);
+      expect(h.status.value.on, isFalse);
+      expect(h.status.value.error, contains('Health permission'));
+    });
+
+    test('the medications step failing still connects the sleep', () async {
+      medsAnswer = {'ok': false, 'error': 'The user canceled.'};
+      await h.start();
+      await h.connect();
+      expect(h.status.value.on, isTrue);
+      expect(h.status.value.error, contains('Medications:'));
+      expect(h.lastNight(), isNotNull);
+    });
+
+    test('HomeOps closed in the middle of a Health step: the next start says where, and does not do it again', () async {
+      final settings = SettingsRepository(db);
+      // Closed while asking which medications it may read.
+      settings.set(HealthService.onKey, '1');
+      settings.set(HealthService.stepKey, 'medications-permission');
+      await h.start();
+      await _until(() => calls.any((c) => c.method == 'sleep'));
+      expect(h.status.value.skipMedications, isTrue);
+      expect(h.status.value.error, contains('which medications'));
+      expect(settings.all()[HealthService.noMedsKey], '1');
+      expect(calls.map((c) => c.method), isNot(contains('doses')), reason: 'medications are left out');
+      expect(calls.map((c) => c.method), isNot(contains('authorizeMedications')));
+      // He tries them again on purpose.
+      await h.retryMedications();
+      expect(h.status.value.skipMedications, isFalse);
+      expect(calls.map((c) => c.method), contains('authorizeMedications'));
+
+      // Closed while reading the sleep: off, nothing read by itself.
+      final db2 = AppDatabase.inMemory();
+      addTearDown(db2.close);
+      final s2 = SettingsRepository(db2)
+        ..set(HealthService.onKey, '1')
+        ..set(HealthService.stepKey, 'reading-sleep');
+      final h2 = HealthService(shared: SharedSettings(db2), settings: s2, meds: MedicationRepository(db2), channel: channel, supported: true, clock: () => DateTime(2026, 12, 1, 9));
+      addTearDown(h2.dispose);
+      calls.clear();
+      await h2.start();
+      expect(h2.status.value.on, isFalse);
+      expect(h2.status.value.error, contains('reading your sleep'));
+      expect(s2.all()[HealthService.onKey], '0');
+      expect(calls.map((c) => c.method), ['available']);
     });
 
     test('taken doses of linked medicines go into the medicine log, once, in the right slot', () async {

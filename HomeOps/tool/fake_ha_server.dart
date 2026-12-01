@@ -19,9 +19,12 @@ Future<void> main(List<String> args) async {
   final ha = FakeHomeAssistant(token: arg('token', 'emulator-test-token'), delay: Duration(milliseconds: int.parse(arg('delay-ms', '1500'))))..addHome();
   for (var i = 0; i < args.length - 1; i++) {
     if (args[i] == '--deaf') ha.deaf.add(args[i + 1]);
+    // 1.5.1: apps the stand-in Apple TV opens without reporting them, like
+    // the owner's real one (e.g. --silent-apps YouTube,Settings).
+    if (args[i] == '--silent-apps') ha.silentApps.addAll(args[i + 1].split(',').where((s) => s.isNotEmpty));
   }
   await ha.start(port: int.parse(arg('port', '18123')));
-  stdout.writeln('FAKE_HA_READY 127.0.0.1:${ha.port} deaf=${ha.deaf.join(',')}');
+  stdout.writeln('FAKE_HA_READY 127.0.0.1:${ha.port} deaf=${ha.deaf.join(',')} silent=${ha.silentApps.join(',')}');
   // Every service call in one line (the emulator check reads them).
   var seen = 0;
   Timer.periodic(const Duration(milliseconds: 500), (_) {

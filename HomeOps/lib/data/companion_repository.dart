@@ -45,8 +45,14 @@ class CompanionRepository {
   final AppDatabase _db;
   final SharedSettings shared;
 
-  /// Version of the default rules; raised when new defaults are added.
-  static const defaultsVersion = 1;
+  /// Version of the default rules; raised when the defaults change.
+  /// 2 (1.5.1, the owner's wish): no "Take a break"; Good morning, Have a
+  /// nice day, Remember to eat dinner and Good night are shown in the
+  /// greeting of "Today" instead of as notifications.
+  static const defaultsVersion = 2;
+
+  /// The default rules that are greetings (since version 2).
+  static const greetingDefaults = {'default.good_morning', 'default.nice_day', 'default.dinner', 'default.good_night'};
 
   List<ReminderRule> rules() => [
         for (final r in _db.db.select('SELECT * FROM reminder_rules ORDER BY sort_order, created_at')) ?ReminderRule.fromRow(r),
@@ -84,25 +90,60 @@ class CompanionRepository {
         ReminderRule(id: 'default.$id', kind: kind, title: title, times: times, days: days, important: important, params: params, sortOrder: order++, createdAt: t, updatedAt: t);
     const weekdays = [1, 2, 3, 4, 5];
     final defaults = [
-      r('good_morning', RuleKind.scheduled, 'Good morning', times: ['07:30'], params: {'context': 'morning', 'scene': 'good-morning'}),
-      r('nice_day', RuleKind.scheduled, 'Have a nice day', times: ['09:00'], days: weekdays),
+      r('good_morning', RuleKind.scheduled, 'Good morning', times: ['07:30'], params: {'context': 'morning', 'greeting': true}),
+      r('nice_day', RuleKind.scheduled, 'Have a nice day', times: ['09:00'], days: weekdays, params: {'greeting': true}),
       r('medicine_morning', RuleKind.medicine, 'Have you taken your morning tablets?', times: ['09:30'], important: true, params: {'slot': 'morning', 'repeat': 15}),
       r('medicine_night', RuleKind.medicine, 'Have you taken your night tablets?', times: ['21:30'], important: true, params: {'slot': 'night', 'repeat': 15}),
-      r('dinner', RuleKind.scheduled, 'Remember to eat dinner', times: ['20:00']),
-      r('break', RuleKind.breaks, 'Take a break', days: weekdays, params: {'every': 120, 'from': '10:00', 'to': '18:00'}),
+      r('dinner', RuleKind.scheduled, 'Remember to eat dinner', times: ['20:00'], params: {'greeting': true}),
       r('tasks', RuleKind.tasks, 'You have unfinished tasks', times: ['18:00']),
       r('event', RuleKind.event, 'Your next calendar event is approaching', params: {'before': 15}),
       r('rain', RuleKind.rain, 'Rain is expected soon', params: {'within': 60, 'chance': 60}),
       r('server_offline', RuleKind.serverOffline, 'One of your servers is offline', important: true, params: {'after': 10}),
       r('backup', RuleKind.backup, 'Your backup failed', important: true),
       r('disk', RuleKind.disk, 'External drive', params: {'full': 90}),
-      r('good_night', RuleKind.scheduled, 'Good night', times: ['22:30'], params: {'context': 'night', 'scene': 'good-night'}),
+      r('good_night', RuleKind.scheduled, 'Good night', times: ['22:30'], params: {'context': 'night', 'greeting': true}),
     ];
     _db.transaction(() {
-      for (final d in defaults) {
-        if (rule(d.id) == null) {
-          final row = d.toRow();
-          _db.db.execute('INSERT INTO reminder_rules (${row.keys.join(', ')}) VALUES (${List.filled(row.length, '?').join(', ')})', row.values.toList());
+      if (have >= 1) {
+        // From version 1 (1.3 to 1.5.0): the owner's rules are kept as he
+        // set them; "Take a break" goes, and the four friendly messages
+        // become greetings (their times, days and texts stay).
+        _db.db.execute("DELETE FROM reminder_rules WHERE id = 'default.break'");
+        for (final id in greetingDefaults) {
+          final old = rule(id);
+          if (old == null || old.kind != RuleKind.scheduled) continue;
+          final scene = old.paramText('scene', '');
+          // Good morning / Good night were also the scene times of their
+          // scenes (1.4.0). "Reminds you, with a Run button" was the
+          // notification he does not want; "Runs by itself" is automation,
+          // so it stays as a scene time of its own.
+          if (scene.isNotEmpty && old.paramFlag('auto', false) && rule('$id.scene') == null) {
+            final keep = ReminderRule(
+              id: '$id.scene',
+              kind: RuleKind.scheduled,
+              title: old.title,
+              enabled: old.enabled,
+              times: old.times,
+              days: old.days,
+              params: {'scene': scene, 'auto': true, for (final k in const ['sun', 'offset']) if (old.params.containsKey(k)) k: old.params[k]},
+              sortOrder: old.sortOrder,
+              createdAt: t,
+              updatedAt: t,
+            ).toRow();
+            _db.db.execute('INSERT INTO reminder_rules (${keep.keys.join(', ')}) VALUES (${List.filled(keep.length, '?').join(', ')})', keep.values.toList());
+          }
+          final params = {...old.params, 'greeting': true}
+            ..remove('scene')
+            ..remove('auto');
+          final row = old.copyWith(params: params, important: false).toRow();
+          _db.db.execute('UPDATE reminder_rules SET params = ?, important = ?, updated_at = ? WHERE id = ?', [row['params'], row['important'], t.millisecondsSinceEpoch, id]);
+        }
+      } else {
+        for (final d in defaults) {
+          if (rule(d.id) == null) {
+            final row = d.toRow();
+            _db.db.execute('INSERT INTO reminder_rules (${row.keys.join(', ')}) VALUES (${List.filled(row.length, '?').join(', ')})', row.values.toList());
+          }
         }
       }
     });

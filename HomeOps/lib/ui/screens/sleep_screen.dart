@@ -240,12 +240,29 @@ class HealthPanel extends ConsumerWidget {
                 Text(!s.available
                     ? 'Apple Health is not available here.'
                     : (!s.on ? 'Not connected on this iPhone.' : 'Connected${s.lastRead == null ? '' : ' · read ${Fmt.relative(s.lastRead)}'}${s.medications ? '' : ' · Medications need iOS 26'}')),
+                // 1.5.1: known before Connect is tapped (from the installed
+                // copy's provisioning profile).
+                if (s.available && s.entitled == 'no')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'This copy of HomeOps was installed without the Apple Health permission. To use Apple Health, install the '
+                      '"-health-test" iPhone file with Sideloadly; everything else works with this one.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: AppColors.warning),
+                    ),
+                  ),
+                if (s.on && s.medications && s.skipMedications)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Medications are left out on this iPhone; sleep is read.', style: theme.textTheme.bodySmall),
+                  ),
                 if (s.error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(s.error!, style: const TextStyle(color: AppColors.danger))),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (s.available && !s.on) FilledButton.icon(onPressed: s.busy ? null : health.connect, icon: const Icon(Icons.link, size: 18), label: const Text('Connect')),
+                  if (s.available && !s.on) FilledButton.icon(onPressed: s.busy || s.entitled == 'no' ? null : health.connect, icon: const Icon(Icons.link, size: 18), label: const Text('Connect')),
                   if (s.on) OutlinedButton.icon(onPressed: s.busy ? null : health.refresh, icon: const Icon(Icons.refresh, size: 18), label: const Text('Read now')),
-                  if (s.on) TextButton(onPressed: s.busy ? null : () => health.connect(), child: const Text('Choose medicines again')),
+                  if (s.on && s.medications && !s.skipMedications) TextButton(onPressed: s.busy ? null : () => health.connect(), child: const Text('Choose medicines again')),
+                  if (s.medications && s.skipMedications) TextButton(onPressed: s.busy ? null : () => health.retryMedications(), child: const Text('Try medications again')),
                   if (s.on) TextButton(onPressed: s.busy ? null : health.disconnect, child: const Text('Stop on this iPhone')),
                   if (s.busy) const Padding(padding: EdgeInsets.all(8), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
                 ]),

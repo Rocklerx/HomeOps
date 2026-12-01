@@ -6,7 +6,9 @@ import 'ha_client.dart';
 import 'home_models.dart';
 import 'home_service.dart';
 
-enum ItemState { waiting, running, confirmed, notConfirmed, failed, skipped }
+/// [sent] (1.5.1): accepted by a device that cannot report the result (an
+/// Apple TV opening an app); counts as done.
+enum ItemState { waiting, running, confirmed, sent, notConfirmed, failed, skipped }
 
 /// One line of a scene run: a step for one device, or a HomeOps step.
 class RunItem {
@@ -188,6 +190,7 @@ class SceneRunner {
         batch.add(_device(i).then((res) {
           i.state = switch (res.outcome) {
             OpOutcome.confirmed => ItemState.confirmed,
+            OpOutcome.sent => ItemState.sent,
             OpOutcome.notConfirmed => ItemState.notConfirmed,
             OpOutcome.failed => ItemState.failed,
             OpOutcome.skipped => ItemState.skipped,
@@ -254,7 +257,7 @@ class SceneRunner {
   static String summarize(List<RunItem> items) {
     final bad = [for (final i in items) if (i.state == ItemState.notConfirmed || i.state == ItemState.failed) i];
     final skipped = items.where((i) => i.state == ItemState.skipped).length;
-    final done = items.where((i) => i.state == ItemState.confirmed).length;
+    final done = items.where((i) => i.state == ItemState.confirmed || i.state == ItemState.sent).length;
     final tail = skipped == 0 ? '' : ' · $skipped skipped';
     if (bad.isEmpty) return done == 0 && skipped > 0 ? 'Nothing was changed$tail' : 'All $done steps done$tail';
     return '${bad.length} of ${bad.length + done} steps did not complete: ${bad.map((i) => '${i.label} (${i.state == ItemState.failed ? i.message : 'not confirmed'})').join('; ')}$tail';

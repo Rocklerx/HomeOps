@@ -241,6 +241,7 @@ class _ItemRow extends StatelessWidget {
       ItemState.waiting => (Icons.schedule, AppColors.neutral, 'Waiting'),
       ItemState.running => (Icons.sync, AppColors.info, 'Waiting for confirmation…'),
       ItemState.confirmed => (Icons.check_circle, AppColors.success, item.message.isEmpty ? 'Confirmed' : item.message),
+      ItemState.sent => (Icons.send_outlined, AppColors.info, item.message.isEmpty ? 'Sent' : item.message),
       ItemState.notConfirmed => (Icons.cancel, AppColors.danger, item.message.isEmpty ? 'Not confirmed' : item.message),
       ItemState.failed => (Icons.error, AppColors.danger, item.message),
       ItemState.skipped => (Icons.block, AppColors.neutral, item.message),

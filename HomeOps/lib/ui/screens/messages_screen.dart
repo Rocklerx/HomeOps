@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/companion/companion_engine.dart' show CompanionEngine;
 import '../../services/companion/companion_models.dart';
 import '../../services/companion/notifier.dart';
 import '../../services/storage/drive_service.dart';
@@ -628,6 +629,11 @@ const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 String ruleSummary(ReminderRule r) {
   final days = r.days.length == 7 ? 'every day' : (r.days.toSet().containsAll([1, 2, 3, 4, 5]) && r.days.length == 5 ? 'weekdays' : r.days.map((d) => _dayNames[d - 1]).join(' '));
+  // 1.5.1: shown in the greeting of "Today", never as a notification.
+  if (CompanionEngine.isGreeting(r)) {
+    final when = r.paramText('sun', '').isNotEmpty ? sceneTriggerWhen(r) : '${r.times.map(Fmt.clockText).join(', ')} · $days';
+    return 'Greeting in "Today" (no notification) · $when';
+  }
   final what = switch (r.kind) {
     RuleKind.scheduled when r.paramText('sun', '').isNotEmpty => sceneTriggerWhen(r),
     RuleKind.scheduled || RuleKind.tasks => '${r.times.map(Fmt.clockText).join(', ')} · $days',
@@ -768,12 +774,25 @@ class _RuleEditorState extends State<_RuleEditor> {
               ],
               if (_kind == RuleKind.serverOffline) _number('after', 'Offline for at least (minutes)', 10, max: 240),
               if (_kind == RuleKind.disk) _number('full', 'Warn when full (%)', 90, min: 50, max: 99),
+              // 1.5.1: a friendly message is the greeting of "Today" (scene
+              // times stay messages: they offer or run their scene).
+              if (_kind == RuleKind.scheduled && '${_params['scene'] ?? ''}'.isEmpty)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Show in the greeting'),
+                  subtitle: const Text('In "Today", in place of "Good afternoon", for up to 3 hours. No notification.'),
+                  value: _params['greeting'] == true,
+                  onChanged: (v) => setState(() {
+                    _params['greeting'] = v;
+                    if (v) _important = false;
+                  }),
+                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Important'),
                 subtitle: const Text('Stays until Done or Skip'),
                 value: _important,
-                onChanged: (v) => setState(() => _important = v),
+                onChanged: _params['greeting'] == true ? null : (v) => setState(() => _important = v),
               ),
               if (_important)
                 SwitchListTile(

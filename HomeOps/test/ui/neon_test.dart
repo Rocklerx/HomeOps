@@ -6,10 +6,12 @@ import 'package:homeops/models/connection.dart';
 import 'package:homeops/models/metrics.dart';
 import 'package:homeops/models/server.dart';
 import 'package:homeops/services/app_services.dart';
+import 'package:homeops/services/companion/companion_engine.dart' show GreetingLine;
 import 'package:homeops/services/monitoring/monitor_service.dart';
 import 'package:homeops/state/providers.dart';
 import 'package:homeops/ui/neon/neon.dart';
 import 'package:homeops/ui/screens/server_dashboard.dart';
+import 'package:homeops/ui/screens/today_card.dart' show greetingFor;
 import 'package:homeops/ui/theme.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -150,6 +152,24 @@ void main() {
     expect(find.text('Wake homeserver'), findsNothing, reason: 'no Wake-on-LAN address learned yet');
     // Recent activity left the start page (1.5.0).
     expect(find.text('Recent activity'), findsNothing);
+
+    // 1.5.1: a friendly message is the greeting (in place of "Good
+    // afternoon" and the like), with what it brings below the date.
+    // ("Good morning" / "Good night" can also be scene buttons: count.)
+    final clockGreeting = greetingFor(DateTime.now().hour);
+    s.companion.greeting.value = null; // whatever the real time brought
+    await tester.pump();
+    final before = find.text(clockGreeting).evaluate().length;
+    expect(before, greaterThan(0));
+    s.companion.greeting.value = GreetingLine(title: 'Remember to eat dinner', body: 'Tomorrow: Rain, 30°, rain 80 %', ruleId: 'default.dinner', at: DateTime.now());
+    await tester.pump();
+    expect(find.text('Remember to eat dinner'), findsOneWidget);
+    expect(find.text('Tomorrow: Rain, 30°, rain 80 %'), findsOneWidget);
+    expect(find.text(clockGreeting).evaluate().length, before - 1, reason: 'in place of the clock greeting');
+    s.companion.greeting.value = null;
+    await tester.pump();
+    expect(find.text(clockGreeting).evaluate().length, before);
+    expect(find.text('Remember to eat dinner'), findsNothing);
 
     // Tap "Medicine A" (the morning chip comes first): logged with the time.
     await tester.tap(find.text('Medicine A').first);

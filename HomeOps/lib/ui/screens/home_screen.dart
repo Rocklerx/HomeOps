@@ -10,6 +10,7 @@ import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/op_line.dart';
 import '../widgets/page.dart';
 import 'apple_tv_remote.dart';
 import 'home_settings_screen.dart';
@@ -345,8 +346,8 @@ class DeviceTile extends ConsumerWidget {
                   ])
                 else if (result != null)
                   Text(
-                    '${result.ok ? '✓' : '✗'} ${result.message}',
-                    style: TextStyle(fontSize: 11.5, color: result.ok ? AppColors.success : AppColors.danger),
+                    result.line,
+                    style: TextStyle(fontSize: 11.5, color: opColor(result)),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -446,8 +447,7 @@ class EchoCard extends ConsumerWidget {
                 Text((e.mediaArtist ?? e.mediaChannel ?? e.source)!, style: Neon.muted(context, size: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
               Text('$alexa · on ${home.nameOf(device)}', style: Neon.muted(context, size: 11.5)),
               if (op != null)
-                Text(op.pending ? op.label : '${op.result!.ok ? '✓' : '✗'} ${op.result!.message}',
-                    style: TextStyle(fontSize: 11.5, color: op.pending ? AppColors.info : (op.result!.ok ? AppColors.success : AppColors.danger))),
+                Text(op.pending ? op.label : op.result!.line, style: TextStyle(fontSize: 11.5, color: op.pending ? AppColors.info : opColor(op.result!))),
             ]),
           ),
         ]),
@@ -496,9 +496,9 @@ class _VolumeSliderState extends State<_VolumeSlider> {
       );
 }
 
-/// Apple TV: reachable or not, the app that is open, quick launch of the
-/// apps it reports as installed. "Open" is shown only after the Apple TV
-/// reported that app.
+/// Apple TV: reachable or not, what plays, quick launch of the apps it
+/// reports as installed. An app launch is "sent" (accepted) unless the
+/// Apple TV reports the app (it does only when the app plays something).
 class AppleTvCard extends ConsumerWidget {
   const AppleTvCard({super.key, required this.device, this.compact = false});
   final HomeDevice device;
@@ -523,9 +523,11 @@ class AppleTvCard extends ConsumerWidget {
             ? 'Not in Home Assistant'
             : e.unavailable
                 ? 'Not reachable'
-                // Asleep wins over the app: an Apple TV in standby may
-                // still report the last app it had open.
-                : 'Available${HomeService.tvAsleep(e) ? ' · asleep' : (app != null ? ' · $app is open' : '')}';
+                // 1.5.1: Home Assistant's app of an Apple TV is the one that
+                // last PLAYED something (old on the Home screen, kept in
+                // standby), so it is named only while something plays or is
+                // paused; asleep wins over it.
+                : 'Available · ${HomeService.tvAsleep(e) ? 'asleep' : (app != null && (e.playing || e.paused) ? '$app ${e.playing ? 'playing' : 'paused'}' : 'on')}';
     final busy = op?.pending ?? false;
     // On / off: shown as on only when the Apple TV reported it is awake.
     final awake = e != null && HomeService.tvAwake(e);
@@ -579,8 +581,7 @@ class AppleTvCard extends ConsumerWidget {
     ]);
     final feedback = op == null
         ? null
-        : Text(op.pending ? op.label : '${op.result!.ok ? '✓' : '✗'} ${op.result!.message}',
-            style: TextStyle(fontSize: 12, color: op.pending ? AppColors.info : (op.result!.ok ? AppColors.success : AppColors.danger)));
+        : Text(op.pending ? op.label : op.result!.line, style: TextStyle(fontSize: 12, color: op.pending ? AppColors.info : opColor(op.result!)));
     final playing = reachable && appleTvHasMedia(e);
     if (compact) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

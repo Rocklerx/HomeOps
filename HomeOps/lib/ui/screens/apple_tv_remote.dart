@@ -11,6 +11,7 @@ import '../../services/home/home_service.dart';
 import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../theme.dart';
+import '../widgets/op_line.dart';
 
 /// "1:02:03" / "4:05" for [seconds].
 String mediaClock(double seconds) {
@@ -269,7 +270,9 @@ class _AppleTvRemoteState extends ConsumerState<AppleTvRemote> {
     if (!mounted) return;
     setState(() {
       _preparing = false;
-      if (r.ok) {
+      // 1.5.1: "sent" is the best the Apple TV can say (it does not report
+      // its screen); the owner sees Settings on the TV.
+      if (r.accepted) {
         _recording = [];
       } else {
         _error = r.message;
@@ -346,8 +349,7 @@ class _AppleTvRemoteState extends ConsumerState<AppleTvRemote> {
               if (op != null && op.entityId == _id)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(op.pending ? op.label : '${op.result!.ok ? '✓' : '✗'} ${op.result!.message}',
-                      style: TextStyle(fontSize: 12, color: op.pending ? AppColors.info : (op.result!.ok ? AppColors.success : AppColors.danger))),
+                  child: Text(op.pending ? op.label : op.result!.line, style: TextStyle(fontSize: 12, color: op.pending ? AppColors.info : opColor(op.result!))),
                 ),
               const Divider(height: 28),
               _BluetoothSection(
@@ -358,6 +360,7 @@ class _AppleTvRemoteState extends ConsumerState<AppleTvRemote> {
                 onOpen: () => unawaited(home.openTvBluetooth(_id)),
                 onRecord: _startRecording,
                 onUndo: () => setState(() => _recording!.removeLast()),
+                onStartHere: () => setState(() => _recording = []),
                 onCancel: () => setState(() => _recording = null),
                 onSave: () {
                   home.saveTvBluetoothPath(_id, _recording!);
@@ -386,6 +389,7 @@ class _BluetoothSection extends StatelessWidget {
     required this.onOpen,
     required this.onRecord,
     required this.onUndo,
+    required this.onStartHere,
     required this.onCancel,
     required this.onSave,
   });
@@ -396,6 +400,9 @@ class _BluetoothSection extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onRecord;
   final VoidCallback onUndo;
+
+  /// Forgets the steps so far: the way starts from what the TV shows now.
+  final VoidCallback onStartHere;
   final VoidCallback onCancel;
   final VoidCallback onSave;
 
@@ -423,9 +430,15 @@ class _BluetoothSection extends StatelessWidget {
         title,
         const SizedBox(height: 6),
         Text(
-          'Recording. Settings is open at the top. With the arrows and OK above, go to Remotes and Devices, then Bluetooth, '
-          'as you would with the Apple remote. Then press Save.',
+          'Recording. HomeOps opened Settings and went to the top of its list. With the arrows and OK above, go to '
+          'Remotes and Devices, then Bluetooth, as you would with the Apple remote. Then press Save.',
           style: const TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 4),
+        // 1.5.1: the Apple TV does not say what it shows, so the owner checks.
+        Text(
+          'Not on the first row of the Settings list? Get there with Back and the arrows, then tap Start here.',
+          style: Neon.muted(context, size: 12),
         ),
         const SizedBox(height: 6),
         Text(rec.isEmpty ? 'No steps yet' : 'Steps: ${pathText(rec)}', style: Neon.value(context, size: 13, color: Neon.cyan)),
@@ -433,6 +446,7 @@ class _BluetoothSection extends StatelessWidget {
         Wrap(spacing: 8, runSpacing: 6, children: [
           FilledButton.icon(onPressed: rec.isEmpty ? null : onSave, icon: const Icon(Icons.check, size: 18), label: const Text('Save')),
           OutlinedButton(onPressed: rec.isEmpty ? null : onUndo, child: const Text('Undo last step')),
+          OutlinedButton(onPressed: rec.isEmpty ? null : onStartHere, child: const Text('Start here')),
           TextButton(onPressed: onCancel, child: const Text('Cancel')),
         ]),
         Text('Undo removes the step from the recording only; press the opposite arrow to move back on the TV too.', style: Neon.muted(context, size: 11.5)),

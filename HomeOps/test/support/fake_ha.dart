@@ -25,9 +25,27 @@ class FakeHomeAssistant {
   /// is left with the TV button and opens there again, like tvOS.
   int tvSettingsDepth = 0;
 
+  /// What the Apple TV shows (1.5.1): an app's id or name (Settings is
+  /// `com.apple.TVSettings`), or null for the Home screen. Not reported to
+  /// HomeOps, like on a real Apple TV.
+  String? tvFront;
+
+  /// Back on the Home screen starts the screen saver (tvOS); opening an app
+  /// ends it.
+  bool tvScreensaver = false;
+
+  /// Apps that open without being reported (1.5.1): a real Apple TV names
+  /// only the app that last PLAYED something (Home Assistant's app_name /
+  /// app_id), so an app that only opened, and Settings, stay unreported and
+  /// the old name stays. Names or ids (`Settings`, `com.apple.TVSettings`).
+  final Set<String> silentApps = {};
+
+  bool _silent(String app) => silentApps.contains(app) || (app == 'com.apple.TVSettings' && silentApps.contains('Settings'));
+
   void _tvKey(String player, String k) {
     final attrs = (states[player]!['attributes'] as Map?)?.cast<String, Object?>() ?? const {};
-    final inSettings = attrs['app_id'] == 'com.apple.TVSettings';
+    final inSettings = tvFront == 'com.apple.TVSettings';
+    final reported = attrs['app_id'] == 'com.apple.TVSettings';
     switch (k) {
       case 'suspend' || 'turn_off':
         put(player, 'off');
@@ -39,10 +57,18 @@ class FakeHomeAssistant {
         if (tvSettingsDepth > 0) {
           tvSettingsDepth--;
         } else {
-          put(player, 'idle', {'app_id': null, 'app_name': null});
+          tvFront = null;
+          if (reported) put(player, 'idle', {'app_id': null, 'app_name': null});
         }
+      case 'menu' when tvFront == null:
+        tvScreensaver = true;
+      case 'menu':
+        // Back in another app: its own pages, then the Home screen.
+        tvFront = null;
       case 'home':
-        put(player, 'idle', {'app_id': null, 'app_name': null});
+        tvFront = null;
+        // A real Apple TV keeps naming the app that last played.
+        if (silentApps.isEmpty) put(player, 'idle', {'app_id': null, 'app_name': null});
       case 'volume_up' || 'volume_down':
         final v = attrs['volume_level'];
         if (v is num) put(player, states[player]!['state']! as String, {'volume_level': (v + (k == 'volume_up' ? 0.05 : -0.05)).clamp(0.0, 1.0)});
@@ -188,11 +214,16 @@ class FakeHomeAssistant {
           }
         }
       case 'select_source':
-        put(entity, 'playing', {'app_name': data['source'], 'source': data['source']});
+        final source = '${data['source']}';
+        tvFront = source;
+        tvScreensaver = false;
+        if (!_silent(source)) put(entity, 'playing', {'app_name': source, 'source': source});
       case 'play_media':
         if (data['media_content_type'] == 'app') {
           final app = '${data['media_content_id']}';
-          put(entity, 'idle', {'app_id': app, 'app_name': app == 'com.apple.TVSettings' ? 'Settings' : app});
+          tvFront = app;
+          tvScreensaver = false;
+          if (!_silent(app)) put(entity, 'idle', {'app_id': app, 'app_name': app == 'com.apple.TVSettings' ? 'Settings' : app});
         }
       case 'volume_up' || 'volume_down':
         final v = (cur['attributes'] as Map?)?['volume_level'];

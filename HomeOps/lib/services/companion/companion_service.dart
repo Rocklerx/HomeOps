@@ -42,6 +42,10 @@ class CompanionService {
   /// Messages waiting for the user, newest first (bell, "Needs you").
   final ValueNotifier<List<AppMessage>> open = ValueNotifier(const []);
 
+  /// The greeting of "Today" (1.5.1), updated with every run of the rules
+  /// (each minute and after changes).
+  final ValueNotifier<GreetingLine?> greeting = ValueNotifier(null);
+
   /// New messages while HomeOps is in front (shown in the app).
   final StreamController<AppMessage> _fresh = StreamController.broadcast();
   Stream<AppMessage> get fresh => _fresh.stream;
@@ -100,6 +104,7 @@ class CompanionService {
     final ctx = context(now);
     final existing = {for (final m in repo.history(since: now.subtract(const Duration(days: 3)))) m.id: m};
     final d = CompanionEngine.decide(rules, ctx, existing);
+    greeting.value = CompanionEngine.greetingAt(rules, ctx);
 
     for (final p in d.create) {
       final m = p.toMessage(now);
@@ -261,5 +266,6 @@ class CompanionService {
     unawaited(_sub?.cancel());
     unawaited(_fresh.close());
     open.dispose();
+    greeting.dispose();
   }
 }

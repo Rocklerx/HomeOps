@@ -122,7 +122,17 @@ class HealthDose {
 
 @immutable
 class HealthStatus {
-  const HealthStatus({this.supported = false, this.available = false, this.medications = false, this.on = false, this.busy = false, this.lastRead, this.error});
+  const HealthStatus({
+    this.supported = false,
+    this.available = false,
+    this.medications = false,
+    this.entitled = 'unknown',
+    this.skipMedications = false,
+    this.on = false,
+    this.busy = false,
+    this.lastRead,
+    this.error,
+  });
 
   /// This device can have Apple Health (an iPhone or iPad).
   final bool supported;
@@ -133,16 +143,37 @@ class HealthStatus {
   /// The Medications part (iOS 26 or later).
   final bool medications;
 
+  /// 1.5.1: whether the installed copy has the Health permission in its
+  /// provisioning profile: `yes`, `no` or `unknown`.
+  final String entitled;
+
+  /// 1.5.1: medications are left out on this device, because asking for or
+  /// reading them closed HomeOps before.
+  final bool skipMedications;
+
   /// The owner connected it on this device.
   final bool on;
   final bool busy;
   final DateTime? lastRead;
   final String? error;
 
-  HealthStatus copyWith({bool? available, bool? medications, bool? on, bool? busy, DateTime? lastRead, String? error, bool clearError = false}) => HealthStatus(
+  HealthStatus copyWith({
+    bool? available,
+    bool? medications,
+    String? entitled,
+    bool? skipMedications,
+    bool? on,
+    bool? busy,
+    DateTime? lastRead,
+    String? error,
+    bool clearError = false,
+  }) =>
+      HealthStatus(
         supported: supported,
         available: available ?? this.available,
         medications: medications ?? this.medications,
+        entitled: entitled ?? this.entitled,
+        skipMedications: skipMedications ?? this.skipMedications,
         on: on ?? this.on,
         busy: busy ?? this.busy,
         lastRead: lastRead ?? this.lastRead,
@@ -183,6 +214,24 @@ class HealthService {
   /// Local (this device): Apple Health connected here.
   static const onKey = 'health.on';
 
+  /// Local (1.5.1): the Health step that is running ([stepText]). Written
+  /// before the step and cleared after it, so when HomeOps closed in the
+  /// middle (as on the owner's iPhone in 1.5.0) the next start knows where,
+  /// and does not do it again by itself.
+  static const stepKey = 'health.step';
+
+  /// Local (1.5.1): '1' = leave medications out on this device.
+  static const noMedsKey = 'health.noMeds';
+
+  /// What a step was doing, for the message after HomeOps closed in it.
+  static String stepText(String step) => switch (step) {
+        'sleep-permission' => 'asking Apple Health for your sleep',
+        'medications-permission' => 'asking Apple Health which medications it may read',
+        'reading-sleep' => 'reading your sleep from Apple Health',
+        'reading-medications' => 'reading your medication doses from Apple Health',
+        _ => 'talking to Apple Health',
+      };
+
   /// Shared (synced): the last nights, the Health medicine names seen, and
   /// which HomeOps medicine each one is.
   static const sleepKey = 'health.sleep';
@@ -196,24 +245,67 @@ class HealthService {
 
   Future<void> start() async {
     if (!status.value.supported) return;
-    status.value = status.value.copyWith(on: _settings.all()[onKey] == '1');
+    final all = _settings.all();
+    var on = all[onKey] == '1';
+    var skip = all[noMedsKey] == '1';
+    String? note;
+    final step = all[stepKey] ?? '';
+    if (step.isNotEmpty) {
+      // HomeOps closed while it was in this step last time: not again by
+      // itself. Medications are left out if they were the step; reading the
+      // sleep is switched off.
+      _settings.set(stepKey, '');
+      final meds = step.contains('medications');
+      if (meds) {
+        skip = true;
+        _settings.set(noMedsKey, '1');
+      } else if (step == 'reading-sleep') {
+        on = false;
+        _settings.set(onKey, '0');
+      }
+      note = 'HomeOps closed last time while ${stepText(step)}. '
+          '${meds ? 'Medications are now left out on this iPhone; sleep still works.' : (step == 'reading-sleep' ? 'Apple Health is now off on this iPhone, so it does not happen again.' : 'Nothing was changed.')}';
+      log.w('health', 'HomeOps closed during the Health step "$step" last time');
+    }
+    _note = note;
+    status.value = status.value.copyWith(on: on, skipMedications: skip, error: note);
     if (!await _check()) return;
     if (status.value.on) unawaited(refresh());
   }
 
   bool _checked = false;
 
-  /// Asks the iPhone once whether Apple Health (and Medications) is there.
+  /// What happened last time (HomeOps closed in a step): shown until the
+  /// owner connects again or stops.
+  String? _note;
+
+  /// Asks the iPhone once whether Apple Health (and Medications) is there,
+  /// and whether this copy has the Health permission.
   Future<bool> _check() async {
     if (_checked) return status.value.available;
     try {
       final a = await _channel.invokeMapMethod<String, Object?>('available');
-      status.value = status.value.copyWith(available: a?['health'] == true, medications: a?['medications'] == true);
+      final entitled = a?['entitled'];
+      status.value = status.value.copyWith(
+        available: a?['health'] == true,
+        medications: a?['medications'] == true,
+        entitled: entitled is String && const {'yes', 'no'}.contains(entitled) ? entitled : 'unknown',
+      );
       _checked = true;
       return status.value.available;
     } catch (e) {
       status.value = status.value.copyWith(available: false, error: 'Apple Health is not reachable from this copy of HomeOps ($e).');
       return false;
+    }
+  }
+
+  /// Runs [f] as the Health step [step] (see [stepKey]).
+  Future<T> _step<T>(String step, Future<T> Function() f) async {
+    _settings.set(stepKey, step);
+    try {
+      return await f();
+    } finally {
+      _settings.set(stepKey, '');
     }
   }
 
@@ -224,31 +316,61 @@ class HealthService {
     if (s.lastRead == null || _clock().difference(s.lastRead!) > const Duration(minutes: 15)) unawaited(refresh());
   }
 
-  /// Asks Apple Health for permission (sleep; medications on iOS 26), then
-  /// reads.
+  /// Asks Apple Health for permission, then reads. 1.5.1: two steps, each
+  /// on its own: the sleep (the usual Health sheet), then on iOS 26 which
+  /// medications HomeOps may read (unless they are left out here). Sleep is
+  /// connected even when the medications step fails.
   Future<void> connect() async {
+    _note = null;
     status.value = status.value.copyWith(busy: true, clearError: true);
     if (!await _check()) {
       status.value = status.value.copyWith(busy: false);
       return;
     }
+    if (status.value.entitled == 'no') {
+      status.value = status.value.copyWith(busy: false, error: _plain('entitlement'));
+      return;
+    }
     try {
-      final r = await _channel.invokeMapMethod<String, Object?>('authorize');
+      final r = await _step('sleep-permission', () => _channel.invokeMapMethod<String, Object?>('authorize'));
       if (r?['ok'] != true) {
         status.value = status.value.copyWith(busy: false, error: _plain('${r?['error'] ?? 'Apple Health did not allow it.'}'));
         return;
       }
       _settings.set(onKey, '1');
-      status.value = status.value.copyWith(busy: false, on: true, error: r?['error'] is String ? _plain(r!['error']! as String) : null, clearError: r?['error'] is! String);
+      status.value = status.value.copyWith(on: true);
+      String? medError;
+      if (status.value.medications && !status.value.skipMedications) {
+        try {
+          final m = await _step('medications-permission', () => _channel.invokeMapMethod<String, Object?>('authorizeMedications'));
+          if (m?['error'] is String) {
+            medError = 'Medications: ${_plain(m!['error']! as String)}';
+          } else if (m?['ok'] != true) {
+            medError = 'Medications: Apple Health did not allow it.';
+          }
+        } catch (e) {
+          medError = 'Medications: ${_plain('$e')}';
+        }
+      }
+      status.value = status.value.copyWith(busy: false, error: medError, clearError: medError == null);
       await refresh();
+      if (medError != null && status.value.error == null) status.value = status.value.copyWith(error: medError);
     } catch (e) {
       status.value = status.value.copyWith(busy: false, error: _plain('$e'));
     }
   }
 
+  /// Medications again after they were left out ([HealthStatus.skipMedications]).
+  Future<void> retryMedications() async {
+    _settings.set(noMedsKey, '0');
+    status.value = status.value.copyWith(skipMedications: false, clearError: true);
+    await connect();
+  }
+
   /// Stops reading on this device (what was read stays; Apple Health's own
   /// permission is changed in the Health app).
   void disconnect() {
+    _note = null;
     _settings.set(onKey, '0');
     status.value = status.value.copyWith(on: false, clearError: true);
   }
@@ -279,7 +401,7 @@ class HealthService {
     final errors = <String>[];
     try {
       final from = DateTime(now.year, now.month, now.day - 14, 18);
-      final raw = await _channel.invokeListMethod<Object?>('sleep', {'from': from.millisecondsSinceEpoch, 'to': now.millisecondsSinceEpoch});
+      final raw = await _step('reading-sleep', () => _channel.invokeListMethod<Object?>('sleep', {'from': from.millisecondsSinceEpoch, 'to': now.millisecondsSinceEpoch}));
       final samples = parseSleep(raw ?? const []);
       final nights = [
         for (var i = 0; i <= 14; i++) ?summarize(DateTime(now.year, now.month, now.day - i), samples),
@@ -288,12 +410,12 @@ class HealthService {
     } catch (e) {
       errors.add('Sleep: ${_plain('$e')}');
     }
-    if (status.value.medications) {
+    if (status.value.medications && !status.value.skipMedications) {
       try {
-        final raw = await _channel.invokeListMethod<Object?>('doses', {
-          'from': DateTime(now.year, now.month, now.day - 14).millisecondsSinceEpoch,
-          'to': now.millisecondsSinceEpoch,
-        });
+        final raw = await _step('reading-medications', () => _channel.invokeListMethod<Object?>('doses', {
+              'from': DateTime(now.year, now.month, now.day - 14).millisecondsSinceEpoch,
+              'to': now.millisecondsSinceEpoch,
+            }));
         final doses = parseDoses(raw ?? const []);
         rememberNames(doses);
         final n = importDoses(doses);
@@ -302,7 +424,8 @@ class HealthService {
         errors.add('Medications: ${_plain('$e')}');
       }
     }
-    status.value = status.value.copyWith(busy: false, lastRead: _clock(), error: errors.isEmpty ? null : errors.join(' '), clearError: errors.isEmpty);
+    final error = [?_note, ...errors].join(' ');
+    status.value = status.value.copyWith(busy: false, lastRead: _clock(), error: error.isEmpty ? null : error, clearError: error.isEmpty);
   }
 
   // ---- sleep ----------------------------------------------------------------

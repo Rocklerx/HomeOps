@@ -128,7 +128,7 @@ class LocalMessageNotifier implements MessageNotifier {
         android: AndroidNotificationDetails(
           important ? 'reminders_important' : 'messages',
           important ? 'Important reminders' : 'Messages',
-          channelDescription: important ? 'Medicine, server and backup reminders that stay until you answer' : 'Good morning, rain, breaks and other messages',
+          channelDescription: important ? 'Medicine, server and backup reminders that stay until you answer' : 'Rain, calendar events, tasks, drives and scene times',
           importance: important ? Importance.high : Importance.defaultImportance,
           priority: important ? Priority.high : Priority.defaultPriority,
           ongoing: important,

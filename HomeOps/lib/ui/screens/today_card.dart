@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/companion/companion_engine.dart' show GreetingLine;
 import '../../services/companion/companion_models.dart';
 import '../../services/home/home_models.dart';
 import '../../services/weather/weather.dart';
@@ -39,6 +40,33 @@ class TodayCard extends ConsumerWidget {
     // 1.5.0: the medicine log is a row of this card (smaller than its own card).
     final medicines = ref.watch(settingsProvider.select((s) => s.medicationCard));
     final now = DateTime.now();
+    // 1.5.1 (owner): the friendly messages (Good morning, Have a nice day,
+    // Remember to eat dinner, Good night) are the greeting itself, not
+    // notifications; with no such message now, "Good afternoon" and the like.
+    final greeting = ValueListenableBuilder<GreetingLine?>(
+      valueListenable: services.companion.greeting,
+      builder: (context, g, _) {
+        final title = g?.title ?? greetingFor(now.hour);
+        final body = g?.body ?? '';
+        final details = body.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(body, style: Neon.muted(context, size: 12), maxLines: 3, overflow: TextOverflow.ellipsis),
+              );
+        if (!clock) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('$title · ${DateFormat('EEE d MMM').format(now)}', style: Neon.heading(context, size: 16)),
+            ?details,
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(title, style: Neon.heading(context, size: 16), maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(DateFormat('EEEE d MMMM').format(now), style: Neon.muted(context, size: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ?details,
+        ]);
+      },
+    );
     // With the clock and calendar (1.4.0) the date is in the calendar, so the
     // card is hardly taller than before.
     final header = clock
@@ -47,14 +75,9 @@ class TodayCard extends ConsumerWidget {
             const SizedBox(width: 8),
             CalendarTile(date: now, onTap: () => openCalendar(context)),
             const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(greetingFor(now.hour), style: Neon.heading(context, size: 16), maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(DateFormat('EEEE d MMMM').format(now), style: Neon.muted(context, size: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
+            Expanded(child: greeting),
           ])
-        : Text('${greetingFor(now.hour)} · ${DateFormat('EEE d MMM').format(now)}', style: Neon.heading(context, size: 16));
+        : greeting;
     return ValueListenableBuilder<List<PlaceWeather>>(
       valueListenable: services.weather.state,
       builder: (context, places, _) {

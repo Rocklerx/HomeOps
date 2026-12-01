@@ -59,6 +59,7 @@ void main() {
       appTimeout: const Duration(milliseconds: 800),
       tvStepTimeout: const Duration(milliseconds: 400),
       tvSettle: const Duration(milliseconds: 20),
+      tvLaunchWait: const Duration(milliseconds: 30),
     );
   });
 
@@ -203,14 +204,45 @@ void main() {
       expect(ha.calls.map((c) => c['service']), containsAllInOrder(['turn_on', 'select_source']));
     });
 
-    test('Apple TV that does not confirm', () async {
+    // 1.5.1, the owner: "if i click YT in app the app opens in TV but app
+    // says error, app could not be opened". A real Apple TV names only the
+    // app that last played something.
+    test('Apple TV that does not report the app: "sent", never "could not be opened"', () async {
       await connect();
       ha.put('media_player.apple_tv', 'idle');
       await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
-      ha.deaf.add('media_player.apple_tv');
+      ha.silentApps.add('YouTube');
       final r = await home.launchApp('media_player.apple_tv', 'YouTube');
-      expect(r.outcome, OpOutcome.notConfirmed);
-      expect(r.message, contains('did not confirm'));
+      expect(r.outcome, OpOutcome.sent, reason: r.message);
+      expect(r.accepted, isTrue);
+      expect(r.message, contains('sent'));
+      expect(r.line, startsWith('→'));
+      expect(ha.tvFront, 'YouTube', reason: 'it did open on the TV');
+    });
+
+    // 1.5.1, the owner: "I click on neptune in my app, [the TV] stays in
+    // Home screen and app says neptune opened" (the old name looked like
+    // "already open", so nothing was sent).
+    test('an old app name does not stop the request', () async {
+      await connect();
+      ha.silentApps.add('Neptune');
+      ha.put('media_player.apple_tv', 'idle', {'app_name': 'Neptune', 'source': 'Neptune'});
+      await _until(() => home.entity('media_player.apple_tv')!.appName == 'Neptune');
+      ha.tvFront = null; // the Home screen
+      final r = await home.launchApp('media_player.apple_tv', 'Neptune');
+      expect(ha.calls.where((c) => c['service'] == 'select_source').map((c) => (c['service_data']! as Map)['source']), ['Neptune']);
+      await _until(() => ha.tvFront == 'Neptune'); // the stand-in answers a moment later
+      expect(ha.tvFront, 'Neptune');
+      expect(r.outcome, OpOutcome.sent, reason: 'its name was there before, so it proves nothing');
+      expect(r.message, isNot(contains('already')));
+    });
+
+    test('an app the Apple TV does not have is not sent', () async {
+      await connect();
+      final r = await home.launchApp('media_player.apple_tv', 'Some other app');
+      expect(r.outcome, OpOutcome.failed);
+      expect(r.message, contains("not in the Apple TV's list"));
+      expect(ha.calls.where((c) => c['service'] == 'select_source'), isEmpty);
     });
 
     test('Echo pause confirmed by its state', () async {
@@ -466,7 +498,7 @@ void main() {
       await connect();
       final r = await home.tvKeys('media_player.apple_tv', ['up']);
       expect(r.message, 'Sent');
-      expect(r.outcome, isNot(OpOutcome.failed));
+      expect(r.outcome, OpOutcome.sent);
       final last = ha.calls.last;
       expect(last['service'], 'send_command');
       expect((last['target']! as Map)['entity_id'], 'remote.apple_tv');
@@ -497,8 +529,12 @@ void main() {
       await _until(() => (home.entity('media_player.apple_tv')!.volume ?? 1) < 0.5);
     });
 
-    test('Bluetooth shortcut: wakes it, opens Settings at its top, then the recorded way', () async {
+    // 1.5.1, the owner: "when i click record the way ... the setting opens
+    // up in my tv but app says error settings is not opened". A real Apple
+    // TV never reports Settings, so this goes by count.
+    test('Bluetooth shortcut: wakes it, opens Settings at its top, then the recorded way (Settings never reported)', () async {
       await connect();
+      ha.silentApps.add('Settings');
       // Settings was left deep inside (tvOS opens it there again).
       ha.tvSettingsDepth = 2;
       expect(home.entity('media_player.apple_tv')!.state, 'standby');
@@ -506,18 +542,40 @@ void main() {
       const way = ['down', 'down', 'select', 'down', 'select'];
       home.saveTvBluetoothPath('media_player.apple_tv', way);
       expect(home.tvBluetoothPath('media_player.apple_tv'), way);
+      expect(HomeService.backsFor(way), 4, reason: 'the way is 2 pages deep: 2 + 1 more page + leaving Settings');
       ha.remoteKeys.clear();
       final r = await home.openTvBluetooth('media_player.apple_tv');
-      expect(r.ok, isTrue, reason: r.message);
-      expect(r.message, contains('steps to Bluetooth were sent'));
-      // Back, back (still in Settings), back (Settings closed); then the
-      // top of the list; then the recorded way.
-      await _until(() => ha.remoteKeys.length >= 3 + 8 + way.length);
-      expect(ha.remoteKeys, ['menu', 'menu', 'menu', ...List.filled(8, 'up'), ...way]);
+      expect(r.outcome, OpOutcome.sent, reason: r.message);
+      expect(r.message, contains('steps to Bluetooth sent'));
+      // Back x4 (2 pages, Settings closed, one on the Home screen); Settings
+      // again (on its list); the top row; then the recorded way.
+      await _until(() => ha.remoteKeys.length >= 4 + HomeService.tvSettingsUpPresses + way.length);
+      expect(ha.remoteKeys, [...List.filled(4, 'menu'), ...List.filled(HomeService.tvSettingsUpPresses, 'up'), ...way]);
       final launches = [for (final c in ha.calls) if (c['service'] == 'play_media') (c['service_data']! as Map)['media_content_id']];
       expect(launches, ['com.apple.TVSettings', 'com.apple.TVSettings']);
       expect(ha.calls.any((c) => c['service'] == 'turn_on' && (c['target']! as Map)['entity_id'] == 'media_player.apple_tv'), isTrue);
-      expect(HomeService.inTvSettings(home.entity('media_player.apple_tv')!), isTrue);
+      // Where the TV is now: Settings, on the Bluetooth page, no screen saver.
+      expect(ha.tvFront, 'com.apple.TVSettings');
+      expect(ha.tvSettingsDepth, 2);
+      expect(ha.tvScreensaver, isFalse);
+    });
+
+    test('recording starts at the top of Settings, wherever it was left; Back presses are few', () async {
+      await connect();
+      ha.silentApps.add('Settings');
+      ha.put('media_player.apple_tv', 'idle');
+      await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
+      ha.tvSettingsDepth = 3;
+      ha.remoteKeys.clear();
+      final r = await home.openTvSettingsTop('media_player.apple_tv');
+      expect(r.accepted, isTrue, reason: r.message);
+      await _until(() => ha.remoteKeys.length >= HomeService.tvSettingsBackPresses + HomeService.tvSettingsUpPresses);
+      expect(ha.remoteKeys.where((k) => k == 'menu').length, HomeService.tvSettingsBackPresses);
+      expect(ha.tvFront, 'com.apple.TVSettings');
+      expect(ha.tvSettingsDepth, 0);
+      expect(HomeService.backsFor(const []), 3);
+      expect(HomeService.backsFor(const ['down', 'select', 'select', 'select', 'select', 'select', 'select', 'select']), 8, reason: 'at most 8');
+      expect(HomeService.backsFor(const ['select', 'menu', 'select']), 3);
     });
 
     test('a recorded way with other keys is not used', () {
