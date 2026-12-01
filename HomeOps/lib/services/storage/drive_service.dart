@@ -232,13 +232,16 @@ class DriveService {
         r'mount -v -- "$M" 2>&1; rc=$?; echo "@@rc $rc"; exit $rc',
       ].join('\n');
 
+  // fuser (psmisc) takes no "--": it stops reading names there and checks
+  // nothing (found in the lab, 1 Dec). $M always starts with "/"
+  // (validMount), so it cannot be taken for an option.
   @visibleForTesting
   static String unmountScript(String mount) => [
         'export LC_ALL=C',
         'M=${shQuote(mount)}',
         _lock,
         r'if ! mountpoint -q -- "$M"; then echo "@@notmounted"; exit 0; fi',
-        r'if command -v fuser >/dev/null 2>&1; then P=$(fuser -m -- "$M" 2>/dev/null); elif command -v lsof >/dev/null 2>&1; then P=$(lsof -t +f -- "$M" 2>/dev/null); else echo "@@nocheck"; exit 94; fi',
+        r'if command -v fuser >/dev/null 2>&1; then P=$(fuser -m "$M" 2>/dev/null); elif command -v lsof >/dev/null 2>&1; then P=$(lsof -t +f -- "$M" 2>/dev/null); else echo "@@nocheck"; exit 94; fi',
         r'P=$(echo $P)',
         r'if [ -n "$P" ]; then echo "@@inuse $P"; for p in $P; do ps -o comm= -p "$p" 2>/dev/null; done | sort -u | head -n 8 | sed "s/^/@@proc /"; exit 95; fi',
         r'umount -- "$M" 2>&1; rc=$?; echo "@@rc $rc"; exit $rc',

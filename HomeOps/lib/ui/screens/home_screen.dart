@@ -523,7 +523,9 @@ class AppleTvCard extends ConsumerWidget {
             ? 'Not in Home Assistant'
             : e.unavailable
                 ? 'Not reachable'
-                : 'Available${app != null ? ' · $app is open' : (const {'off', 'standby'}.contains(e.state) ? ' · asleep' : '')}';
+                // Asleep wins over the app: an Apple TV in standby may
+                // still report the last app it had open.
+                : 'Available${HomeService.tvAsleep(e) ? ' · asleep' : (app != null ? ' · $app is open' : '')}';
     final busy = op?.pending ?? false;
     // On / off: shown as on only when the Apple TV reported it is awake.
     final awake = e != null && HomeService.tvAwake(e);

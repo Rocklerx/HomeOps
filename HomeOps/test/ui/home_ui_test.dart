@@ -118,8 +118,16 @@ void main() {
       }
     }
 
-    // Asleep (standby): the button turns it on; it shows as on only after
+    // Asleep (standby), even when it still reports the last app: the card
+    // says "asleep", and the button turns it on; it shows as on only after
     // the Apple TV reported it.
+    await tester.runAsync(() async {
+      ha.put('media_player.apple_tv', 'standby', {'app_id': 'com.neptune', 'app_name': 'Neptune'});
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+    expect(find.text('Available · asleep'), findsOneWidget);
+    expect(find.textContaining('Neptune is open'), findsNothing);
     expect(find.byTooltip('Turn on the Apple TV'), findsOneWidget);
     await tester.tap(find.byTooltip('Turn on the Apple TV'));
     await until(() => s.home.entity('media_player.apple_tv')!.state == 'idle' && find.byTooltip('Turn off the Apple TV').evaluate().isNotEmpty);

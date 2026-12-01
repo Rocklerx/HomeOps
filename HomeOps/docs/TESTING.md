@@ -2,20 +2,49 @@
 
 ## Latest result
 
-Run on 30 November 2026 on the development PC (Windows 11, Flutter 3.50.1),
-`flutter test --concurrency=1`, version 1.4.0:
+Run on 1 December 2026 on the development PC (Windows 11, Flutter 3.50.1),
+`flutter test --concurrency=1`, version 1.5.0:
 
-**316 tests: 311 passed, 0 failed, 5 skipped.** The five skipped ones are
-the Liquid Glass pixel tests, which need the Impeller renderer; run with
-`flutter test --enable-impeller test/ui/glass_refraction_test.dart` all five
-passed. The logs are in
-[`test-reports/2026-11-30-all-tests-1.4.0.log`](test-reports/2026-11-30-all-tests-1.4.0.log)
+**350 tests: 343 passed, 0 failed, 7 skipped.** The unit and widget tests
+(294 passed, 7 skipped) and the lab tests (49 passed) ran separately. The
+seven skipped ones are the Liquid Glass pixel tests, which need the Impeller
+renderer; run with `flutter test --enable-impeller
+test/ui/glass_refraction_test.dart` all seven passed. The logs are in
+[`test-reports/2026-12-01-unit-widget-tests-1.5.0.log`](test-reports/2026-12-01-unit-widget-tests-1.5.0.log),
+[`test-reports/2026-12-01-lab-tests-1.5.0.log`](test-reports/2026-12-01-lab-tests-1.5.0.log)
 and
-[`test-reports/2026-11-30-impeller-glass-1.4.0.log`](test-reports/2026-11-30-impeller-glass-1.4.0.log)
+[`test-reports/2026-12-01-impeller-glass-1.5.0.log`](test-reports/2026-12-01-impeller-glass-1.5.0.log)
 (on the development PC; test reports are not in the public repository).
-Earlier: 1.3.1: 295 of 297 with 2 skipped, 1.3.0: 290 of 291 with 1
-skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205, 1.1.0: 173 of 173, 1.0.1:
-137 of 137, 1.0.0: 125 of 125 passed.
+Earlier: 1.4.0: 311 of 316 with 5 skipped, 1.3.1: 295 of 297 with 2
+skipped, 1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205 of
+205, 1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed.
+
+What the first 1.5.0 runs found (all fixed before the release build):
+three expectations still on the 24-hour clock; the drive check gave up at
+a server's first connection instead of showing the host-key prompt (it now
+shows it, like every other first connection); and four test problems (a
+message one hour old was "yesterday" just after midnight; a pixel test's
+backdrop had no height; in the lab, background programs started through
+`wsl.exe` were ended when `wsl.exe` returned, so the "drive in use" and
+"lock held" cases were not really held; the lab had no `fuser` or `lsof`,
+so the unmount itself was never reached). The drive lab test now keeps its
+lock holder and its "in use" program open while HomeOps runs, and the lab
+has `fuser` (package psmisc, added to the LAB only on 1 December).
+
+New in 1.5.0 (the owner's list of 30 November, evening):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Mount button against the lab: a small image file listed in the lab's own `/etc/fstab` (with `nofail`) stands in for the external drive. Check (not mounted, its fstab options); mount, then the check that the drive from fstab is what got mounted (with its size); a second mount says "Already mounted"; a program working in the drive's folder: unmount refused ("programs still use the drive", found by `fuser`), the drive stays mounted; once free: unmounted. A drive whose UUID is not plugged in: "not detected", nothing mounted; a mount point that is not in fstab is never mounted; while another run holds the lock: "Another mount or unmount is running", nothing mounted, and the next run mounts; "Why?" shows the mount unit and the kernel's disk messages. The lab's fstab is as before afterwards | `test/integration/drive_lab_test.dart` | 5 | yes |
+| Mount button logic: only plain mount points below a top folder (never `/`, `/boot`, `/home` …); the scripts quote the mount point and never repair, format or force (no ntfsfix, fsck, mkfs, `-f`, `-l`); the states of a drive from the server's answer; mount errors in plain words (an NTFS drive "not closed properly": what to do instead, never "repair it"); containers that keep data on the drive | `test/services/drive_test.dart` | 5 | no |
+| Apple TV remote against the stand-in Home Assistant: only known keys are sent, a key press says "Sent"; volume: the player's own step when it has one, else the remote's volume keys; Bluetooth shortcut: wakes the Apple TV, opens Settings, backs out to its top (Menu until the Apple TV reports that Settings closed), opens it again, then the recorded way; a recorded way with other keys is not used | `test/services/home_test.dart` | 4 | no |
+| Apple TV on the Home page: now playing, the remote, recording the Bluetooth way | `test/ui/home_ui_test.dart` | 1 | no |
+| Google Calendar changes (recorded-style answers of the Calendar API): which days an event is on; the request body (timed in UTC, all-day with the next day as end, switching between the two clears the other form); a change Google refuses is explained; a month is read once with the days around it and kept on the device; add, change and delete go to Google and the month is read again; an older read-only sign-in may read but not change | `test/services/calendar_test.dart` | 6 | no |
+| Calendar page: dots on the days with events, the day's events and their details, add and edit; without Google Calendar the page says what to do; a draft from an event (timed and all-day) | `test/ui/calendar_ui_test.dart` | 3 | no |
+| Messages page: Upcoming and History folded away, History with its two drop-downs and day headings; a swipe dismisses a message (skips an important one), with Undo; the drive of a "not connected" message (also from a 1.4 message) for its Mount button | `test/ui/messages_ui_test.dart` | 3 | no |
+| Apple Health with a stand-in for the iPhone side (the app's Health channel): a night with stages (Apple Watch; overlaps counted once; the night is 6 PM to 2 PM), a night from the iPhone alone; Connect reads the nights and keeps them as a synced setting; taken doses of linked medicines go into the medicine log once, in the right slot; without the Health permission it says why | `test/services/health_test.dart` | 5 | no |
+| Glass pixels (Impeller): the label blur is smooth (no faint copies of a sharp edge); the floating status line is softened behind its whole line of text and not outside it | `test/ui/glass_refraction_test.dart` | 2 | no |
+| Updated: the 12-hour clock in messages, rules and the weather; the start page without recent activity, with the medicine row and the server meters; the tab order; the version | `test/services/companion_test.dart`, `test/services/weather_test.dart`, `test/ui/neon_test.dart`, `test/ui/app_widgets_test.dart`, `test/core/core_test.dart` | (updated) | no |
 
 New in 1.4.0 (the owner's list of 30 November):
 
@@ -133,6 +162,33 @@ toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
 
 1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
 Fire HD 10 Plus): install, start and the same screens, no crash.
+
+### 1.5.0 on the Android 11 emulator
+
+1.5.0 (x86_64 build of the release code, versionName 1.5.0, versionCode 9)
+on a fresh emulator: S2 (lab server), S10 (stand-in Home Assistant, the 1.3
+checks), S14 (the 1.4.0 checks) and the new `emu_s16_v150.ps1`
+(chain_150b 01:20-01:41, 1 December; S14 again in chain_150c the same
+morning; screenshots `v150_*.png` in the toolchain logs).
+
+| Check | Result |
+|---|---|
+| Tab bar | Overview, Home, Servers, Files, More, in that order; Services is not in the bar (it is in More) |
+| Start page | no Recent activity; the medicine row in "Today"; times on the 12-hour clock ("Next: Good morning 7:30 AM", the status line "1:37:24 AM"); the servers' lines with LED meters for CPU, RAM, disk and temperature |
+| Messages | open from the bell with "Back to Overview" while the Overview tab stays selected; "Upcoming today" and "History" folded; History opens with its period and kind drop-downs; back returns to Overview. No message was waiting at that moment, so the swipe was not tried here (the widget test swipes, with Undo) |
+| Calendar | opens from "Today" with a back arrow: the month grid (December 2026, today marked), the note to sign in to Google first (no Google account here), the next month |
+| Weather | opens from "Today" with a back arrow |
+| Medicine | "Test medicine" added (morning and night): two chips in "Today"; a tap on the morning chip logged it ("taken at 1:37 AM"); in the history, yesterday opened the day editor and the night dose was ticked with a PM time |
+| Apple TV | the card showed what was playing (YouTube, Playing) with back / forward 10 s, previous / next, play / pause and Volume − / +; Volume + reached Home Assistant (`volume_up`); the remote's arrows and OK, Up reached it; "Record the way": HomeOps opened Settings at the top on the stand-in Apple TV, Down and OK were recorded and saved; the card then had a **Bluetooth** button, and one tap opened Settings again and sent the recorded way (`[down, select]`) |
+| Settings | the "24-hour clock" switch; Accounts: the Apple Health card, on Android with "Connect it in HomeOps on your iPhone" |
+| The 1.3 and 1.4.0 checks | S10 and S14 as in 1.4.0: Home Assistant set-up, confirmed and not confirmed switching, Apple TV apps, Good night with Undo and the night clock, Good morning, messages and rules, landscape sidebar; the start page and the Servers meters; the Apple TV power button and the bulb's colours (S14_150C_RESULT); a scene time ("At 7:00 PM, every day") and the rules list |
+| Crash check | no HomeOps crash, no Flutter error in the log |
+
+Seen with the stand-in: after the Apple TV went to sleep, the card's status
+line still said "Neptune is open" (the power button showed "Turn on"),
+because the stand-in Home Assistant keeps the app name of a sleeping Apple
+TV. Whether the real Home Assistant still reports the app in standby is
+open; if it does, the line shows the last app until the Apple TV wakes.
 
 ### 1.4.0 on the Android 11 emulator
 
@@ -355,7 +411,22 @@ development PC with real OpenSSH 9.6, systemd and Docker 29
   backup checks ran against captured `systemctl` output and a status file
   in the test lab, not against the owner's backup jobs. Open-Meteo was
   not called (recorded answers).
-- No iOS build was made (no Mac available).
+- The iPhone app (since 1.4.0) is built by GitHub Actions on a Mac
+  (1.5.0: macOS 26 with Xcode 26.6, on an Intel Mac because no
+  Apple-silicon Mac could be had that night); the IPAs' SHA-256 is checked
+  against the Mac's. It was not run on an iPhone or the iOS simulator here:
+  the sign-in in the in-app browser, the Google Drive sync and Calendar on
+  the iPhone, Apple Health (Medications on iOS 26, sleep) and whether the
+  "-health-test" IPA keeps its Health permission after Sideloadly are
+  untested. Only the Dart side of Apple Health is tested, with a stand-in
+  for the iPhone side.
+- 1.5.0: the Mount button ran only against the lab's image file, not
+  against the owner's drive on homeserver2 (its fstab line uses `ntfs-3g`
+  and `nofail`; the lab's uses ext4 on a loop device). The Apple TV remote,
+  volume and the Bluetooth way ran against the stand-in Home Assistant, not
+  the owner's Apple TV (the real Settings list and how fast it reports that
+  Settings closed are open). The calendar's add / change / delete ran
+  against recorded-style Calendar API answers, not a real Google Calendar.
 - The Windows app was started on the development PC up to 1.3.0 (smoke
   test, installer test, and in 1.0.1 a terminal test through window
   messages); the other screens are covered by widget tests. 1.3.1 was only

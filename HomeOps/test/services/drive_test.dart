@@ -26,7 +26,9 @@ void main() {
     expect(DriveService.probeScript('/mnt/My Drive'), contains(r"F='/mnt/My\040Drive'"));
     expect(DriveService.mountScript('/mnt/hdd'), contains('mount -v -- "\$M"'));
     expect(DriveService.mountScript('/mnt/hdd'), contains('flock -n 9'));
-    expect(DriveService.unmountScript('/mnt/hdd'), contains('fuser -m'));
+    // fuser takes no "--" (with it, it checks nothing: found in the lab).
+    expect(DriveService.unmountScript('/mnt/hdd'), contains(r'fuser -m "$M"'));
+    expect(DriveService.unmountScript('/mnt/hdd'), isNot(contains('fuser -m --')));
   });
 
   String probe({bool fstab = true, String device = '/dev/sdb1', bool mounted = false, String? source, String? mountedUuid}) => [
