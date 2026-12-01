@@ -11,10 +11,10 @@ Status per requirement of the HomeOps specification.
 
 | Item | Status | Evidence |
 |---|---|---|
-| Windows installer | Done | `releases/HomeOps-Windows-1.5.0-Setup.exe` (1.5.0): built and packaged. Not test-installed: since 29 Nov the owner's own HomeOps is installed and in use on the development PC, and the test would replace it and delete its data. 1.3.0's installer was test-installed, started and uninstalled cleanly on 28 Nov |
-| Windows executable (portable) | Done | `releases/HomeOps-Windows-1.5.0-portable.zip`; built. Not started on the development PC (it would open the owner's data and contact his servers); covered by the automated tests |
-| Android APK | Done | `releases/HomeOps-Android-1.5.0.apk` (1.5.0, ARM only): signed with the release key and verified (versionCode 9, no x86_64 code). An x86_64 build of the same code was tested through the app's screens on the Android 11 emulator (1.0.1 also on Android 9; the Android 9 emulator image no longer boots on this PC). The owner uses 1.0.x to 1.4.0 on his devices |
-| iOS IPA | Done (unsigned), since 1.4.0 | Built by GitHub Actions on a Mac (`.github/workflows/ios.yml`): `HomeOps-iOS-1.5.0-unsigned.ipa`, and since 1.5.0 `HomeOps-iOS-1.5.0-health-test.ipa` (ad-hoc signature with the HealthKit permission, experimental), on the GitHub release; signed and installed by the owner with Sideloadly and a free Apple ID. Not tested on an iPhone |
+| Windows installer | Done | `releases/HomeOps-Windows-1.5.1-Setup.exe` (1.5.1): built and packaged. Not test-installed: since 29 Nov the owner's own HomeOps is installed and in use on the development PC, and the test would replace it and delete its data. 1.3.0's installer was test-installed, started and uninstalled cleanly on 28 Nov |
+| Windows executable (portable) | Done | `releases/HomeOps-Windows-1.5.1-portable.zip`; built. Not started on the development PC (it would open the owner's data and contact his servers); covered by the automated tests |
+| Android APK | Done | `releases/HomeOps-Android-1.5.1.apk` (1.5.1, ARM only): signed with the release key and verified (versionCode 10, no x86_64 code). An x86_64 build of the same code was tested through the app's screens on the Android 11 emulator (1.0.1 also on Android 9; the Android 9 emulator image no longer boots on this PC). The owner uses 1.0.x to 1.5.0 on his devices |
+| iOS IPA | Done (unsigned), since 1.4.0 | Built by GitHub Actions on a Mac (`.github/workflows/ios.yml`): `HomeOps-iOS-1.5.1-unsigned.ipa`, and since 1.5.0 `HomeOps-iOS-1.5.1-health-test.ipa` (ad-hoc signature with the HealthKit permission, experimental), on the GitHub release; signed and installed by the owner with Sideloadly and a free Apple ID. Not tested on an iPhone here; the owner used 1.5.0 on his iPhone on 1 Dec (his findings are fixed in 1.5.1, see "Fixed in 1.5.1") |
 | Release folder with notes, version, SHA-256 checksums, install instructions | Done | `releases/` |
 | Development log and checklist | Done | `DEVELOPMENT_LOG.md`, this file |
 
@@ -166,6 +166,17 @@ Status per requirement of the HomeOps specification.
 | 20. Why no Google sync on the iPhone; what to use | Done | The iPhone build had no Google settings; now from encrypted GitHub secrets; sign-in inside HomeOps (SFSafariViewController + loopback). Same encrypted Drive sync. Not tested on an iPhone |
 | 21. Sync Medications from the iPhone's Health app into HomeOps | Done, experimental | Read-only HealthKit Medications (iOS 26): taken doses of linked medicines go into the medicine log (synced). Separate "health-test" IPA with the HealthKit permission; not tested on an iPhone, may not survive sideloading |
 | 22. Sleep tracker from Apple Health in the daily card | Done, experimental | Last night in "Today", Sleep page with stages and 14 nights; synced. Same limits as 21 |
+
+## Fixed in 1.5.1 (owner's findings with 1.5.0, 1 Dec 2026)
+
+| Finding | Status | Notes |
+|---|---|---|
+| "If i click connect in apple health the app closes" | Fixed (not tried on an iPhone) | HealthKit is called only when the installed copy has the Health permission (provisioning profile); sleep and medications asked in two separate steps, each from the main thread; the medication dose type is no longer in the normal permission request; a step that closes HomeOps is remembered and not repeated by itself (medications left out, "Try medications again"). Tests with a stand-in channel |
+| Neptune: the TV stayed on the Home screen while the app said it opened | Fixed | The Apple TV names the app that last played, so the old name looked like "already open" and nothing was sent. Now the request is always sent. Test with the owner's case (old name on the Home screen); emulator S17 |
+| YouTube opened on the TV but the app said "could not be opened" | Fixed | An app that is not reported is "sent" (blue line), not an error; errors only when Home Assistant refuses or cannot reach the Apple TV. Tests; emulator S17 with a stand-in that reports nothing |
+| Record the way: Settings opened on the TV but the app said "Settings is not opened" | Fixed (not tried on the real Apple TV) | Settings is never reported: HomeOps opens it, presses Back a few times, opens it again on its list, goes to the top row; the recording shows "Start here" in case the TV is elsewhere; the one-tap Bluetooth button uses the same steps (Back presses from the recorded way's depth). Tests; emulator S17 |
+| Good morning, Take a break, Good night, Remember to eat dinner not as notifications but in or instead of the greeting; Take a break removed | Done | The four are greetings of "Today" (in place of "Good afternoon", up to 3 hours, with the day's summary); no message, no notification; Take a break deleted (synced); an automatic scene run of Good morning / Good night stays as its own scene time; "Show in the greeting" for any message at set times. Tests; emulator S17 (no Take a break, the four shown as greetings in Rules, "Remember to eat dinner" as the greeting of "Today" at 8:02 PM) |
+| Replace the rarely used "Add server" button at the top of Overview with something frequent | Suggested, waiting for the owner's choice | See the 1.5.1 report |
 
 ## Terminal
 

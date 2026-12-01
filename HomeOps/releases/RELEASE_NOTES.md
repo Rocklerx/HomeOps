@@ -1,3 +1,120 @@
+# HomeOps 1.5.1 (build 10)
+
+Released 1 December 2026. Install it over any earlier version (1.0.x to
+1.5.0); your servers, history, stored credentials, medicines, smart-home
+devices, scenes and sync settings are kept. 1.5.1 is what you found when
+you tried 1.5.0 on 1 December.
+
+## Fixed in 1.5.1
+
+### Apple Health: "Connect" closed HomeOps
+
+- HomeOps now checks first whether the installed copy has the Apple Health
+  permission (the `-health-test` file has it, the `-unsigned` one does not).
+  Without it, Settings → Accounts → Apple Health says so and does not call
+  Apple Health at all.
+- **Connect** asks in two steps, each on its own: first your sleep, then
+  (iOS 26) which medications HomeOps may read. The medication type is no
+  longer put into the normal permission request (Apple shares medications
+  one by one), and both requests start on the iPhone's main thread. If the
+  medications step fails, the sleep still works.
+- If HomeOps should still close during one of these steps, it remembers
+  which one: the next start says where it stopped and does not do it again
+  by itself (medications are then left out; **Try medications again** is
+  there for when you want it).
+- This part still could not be tried on a real iPhone here.
+
+### Apple TV: opening apps and the Bluetooth way said "error"
+
+- The reason: your Apple TV (through Home Assistant) names only the app
+  that last **played** something, not the app on the screen. In 1.5.0 the
+  old name "Neptune" looked like "Neptune is already open", so HomeOps did
+  not send anything (the TV stayed on the Home screen); YouTube opened but
+  was never named, so HomeOps said it could not be opened.
+- Now an app is always sent. When the Apple TV names it, the line says
+  **✓ … is open (the Apple TV confirmed)**; when it cannot tell, the line
+  says **→ Opening YouTube: sent, the Apple TV accepted it** in blue, not an
+  error. An error appears only when Home Assistant refuses or cannot reach
+  the Apple TV.
+- The card names an app only while it plays or is paused ("Neptune
+  playing"); otherwise it says "on" or "asleep".
+- **Record the way** and the **Bluetooth** button no longer wait for the
+  Apple TV to report Settings (it never does). HomeOps opens Settings,
+  presses Back a few times so Settings leaves the page it was left on,
+  opens it again on its list and goes to the first row; then you record (or
+  it replays) the way. While recording you see the TV: if it is not on the
+  first row of the Settings list, get there with Back and the arrows and tap
+  **Start here**.
+
+### "Today": the friendly messages are the greeting
+
+- **Good morning**, **Have a nice day**, **Remember to eat dinner** and
+  **Good night** are no longer notifications or messages. At their time
+  the greeting of "Today" shows them in place of "Good afternoon" and the
+  like, for up to three hours (or until the next one), with what the day
+  brings below the date (weather, first event, medicines still to take).
+- **Take a break** is gone.
+- Your times, days and texts of these messages stay. Messages → Rules shows
+  them as "Greeting in Today (no notification)"; any message at set times
+  can be made a greeting there (**Show in the greeting**).
+- If Good morning or Good night was set to run its scene by itself, that
+  stays, as a scene time of its own. Medicine reminders, rain, servers,
+  backups, drives, calendar events and tasks still notify as before.
+
+## Packages (1.5.1)
+
+| File | Platform |
+|---|---|
+| `HomeOps-Windows-1.5.1-Setup.exe` | Windows 10 (1809) / 11, x64. Per-user installer, no administrator rights needed |
+| `HomeOps-Windows-1.5.1-portable.zip` | Windows 10 / 11, x64. Unzip and run `HomeOps.exe` |
+| `HomeOps-Android-1.5.1.apk` | Android 7.0 and newer phones and tablets (ARM: arm64-v8a, armeabi-v7a) |
+| `HomeOps-iOS-1.5.1-unsigned.ipa` | iPhone, iOS 15 or newer. Unsigned: sign and install it with your own Apple ID (Sideloadly) |
+| `HomeOps-iOS-1.5.1-health-test.ipa` | The same iPhone app with the Apple Health permission (experimental) |
+| `SETUP_1.5.md`, `SETUP_1.3.md`, `CONNECT_HOME_DEVICES.md`, `homeassistant-docker-compose.yml` | One-time setup guides (unchanged except, in `SETUP_1.5.md`, the Apple TV and Apple Health steps and the new section 6 on greetings) |
+
+## Testing (1.5.1)
+
+Tested on 1 December 2026 on the development PC. Details in
+`docs/TESTING.md` of the project.
+
+- **Automated tests:** 358 tests, 351 passed, 0 failed, 7 skipped (the
+  glass pixel tests that need the Impeller renderer; with
+  `--enable-impeller` all seven passed). The new tests use a stand-in
+  Home Assistant that can behave like your Apple TV (it does not report
+  an app that only opened, nor Settings): an app is "sent", never "could
+  not be opened"; Neptune is sent although an old app name is still
+  shown; an app the Apple TV does not have is not sent; the Bluetooth way
+  with its Back presses ends on the Bluetooth page of the stand-in TV.
+  Apple Health: the two steps, a copy without the Health permission that
+  never calls Apple Health, and a start after HomeOps closed in a step.
+  The greetings: their three hours in "Today", your times and texts kept
+  from 1.5.0, an automatic Good night scene kept, no Take a break.
+- **Android 11 emulator** (the same stand-in, restarted to behave like
+  your Apple TV): no Take a break; Messages → Rules shows Good morning,
+  Have a nice day, Remember to eat dinner and Good night as greetings;
+  at 8:02 PM "Today" greeted with "Remember to eat dinner"; YouTube and
+  Neptune said "→ Opening …: sent" in blue, with no error; Record the way
+  started recording although Settings is never reported, and the
+  **Bluetooth** button sent the recorded way; the 1.3, 1.4.0 and 1.5.0
+  checks again. No HomeOps crash.
+- **Windows:** built and packaged. It was **not started on this PC**: your
+  own HomeOps is installed and in use here. The installer test was skipped
+  for the same reason.
+- **APK:** signed with the HomeOps key (scheme v2, verified), versionCode
+  10, ARM only (no x86_64 code).
+- **iPhone:** built by GitHub Actions on a Mac (macOS 26, Xcode 26.6,
+  Flutter 3.50.1, an Intel Mac as for 1.5.0); both IPAs' SHA-256 checked
+  against the ones computed on the Mac; the `-health-test` IPA carries the
+  HealthKit permission (checked in the build log). **Not tested on an
+  iPhone** (none available here).
+- **Not tested:** your Apple TV (whether Settings is back on its list
+  after the Back presses, and the screen saver), Apple Health on your
+  iPhone (the closing could not be reproduced here), a real phone or
+  tablet.
+
+---
+
+
 # HomeOps 1.5.0 (build 9)
 
 Released 1 December 2026. Install it over any earlier version (1.0.x to

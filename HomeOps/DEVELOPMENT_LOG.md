@@ -250,6 +250,56 @@ log and the neon screens.
 - No new packages, no database change (new keys in shared settings and the
   Google cache).
 
+## 7d. Version 1.5.1 (1 December 2026)
+
+- The owner's findings with 1.5.0, and what caused them:
+  - **Apple TV app launches and the Bluetooth way.** Home Assistant's
+    `app_name` / `app_id` of an Apple TV come from pyatv's "now playing"
+    app: the app that last played something, not the app in front. 1.5.0
+    used it as proof: an old "Neptune" counted as "already open" (nothing
+    sent), and YouTube or Settings, which play nothing when they open, never
+    counted as open (false errors). Now `launchApp` always sends
+    `select_source`; "confirmed" only when the reported app changes to it,
+    otherwise a new outcome `OpOutcome.sent` ("accepted, cannot be
+    confirmed", shown in blue with →). `openTvSettingsTop` no longer waits
+    for a report: wake (the power state is reported), open Settings, Back
+    x6 (recording) or x(depth of the recorded way + 2, 3 to 8) for the
+    shortcut, open Settings again, Up x12. The recording has "Start here".
+    Possible on the real TV and not testable here: extra Backs on the Home
+    screen start the screen saver; opening Settings again should end it.
+  - **Apple Health Connect closed the app.** Not reproducible without an
+    iPhone. Likely causes, all removed: the medication dose type in
+    `requestAuthorization` (types with per-object authorization are not
+    allowed there), and `requestPerObjectReadAuthorization` started from
+    HealthKit's background callback queue. Now: an entitlement check from
+    `embedded.mobileprovision` before any HealthKit call, sleep and
+    medications as two channel calls (`authorize`, `authorizeMedications`),
+    each dispatched to the main thread; a local "step" setting is written
+    before each step and cleared after it, so a crash in a step is known at
+    the next start and not repeated by itself.
+  - **Greetings.** `params.greeting` on a message at set times: no
+    `PlannedMessage` (so no message, notification or "Upcoming" entry);
+    `CompanionEngine.greetingAt` picks the newest greeting whose time came
+    less than 3 hours ago (yesterday's too), shown by "Today" through
+    `CompanionService.greeting`. Default rules version 2: Take a break
+    deleted, the four friendly defaults become greetings (their own times,
+    days and texts kept; an automatic scene run of Good morning / Good night
+    becomes a scene time `<id>.scene`), synced like any rule change.
+- The stand-in Home Assistant can now act like the owner's Apple TV
+  (`silentApps`, `--silent-apps` for the emulator): apps that are not
+  reported, the screen it shows (`tvFront`), the screen saver after Back on
+  the Home screen.
+- Found on the emulator (a fault of the test script, no app change):
+  greetings are no longer "upcoming" messages, so "Today" can be without
+  its reminder line. Android's accessibility tree then merges the weather
+  row's tap into the card's node, and the script tapped that node's centre,
+  which is the Movie time scene button. The script now taps the row itself
+  and selects the Home tab by its exact name ("Home settings" also starts
+  with "Home"). A finger tap on the row was never affected; for a screen
+  reader the card is then one item that opens Weather (a
+  `Semantics(container: true)` around the row would keep it apart; not
+  changed in 1.5.1).
+
 ## 8. Builds
 
 - Windows: release build with the portable toolchain, packaged as a per-user

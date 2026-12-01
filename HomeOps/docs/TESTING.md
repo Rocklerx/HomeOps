@@ -2,22 +2,34 @@
 
 ## Latest result
 
-Run on 1 December 2026 on the development PC (Windows 11, Flutter 3.50.1),
-`flutter test --concurrency=1`, version 1.5.0:
+Run on 1 December 2026 (evening) on the development PC (Windows 11, Flutter
+3.50.1), `flutter test --concurrency=1`, version 1.5.1:
 
-**350 tests: 343 passed, 0 failed, 7 skipped.** The unit and widget tests
-(294 passed, 7 skipped) and the lab tests (49 passed) ran separately. The
+**358 tests: 351 passed, 0 failed, 7 skipped.** The unit and widget tests
+(302 passed, 7 skipped) and the lab tests (49 passed) ran separately. The
 seven skipped ones are the Liquid Glass pixel tests, which need the Impeller
 renderer; run with `flutter test --enable-impeller
 test/ui/glass_refraction_test.dart` all seven passed. The logs are in
-[`test-reports/2026-12-01-unit-widget-tests-1.5.0.log`](test-reports/2026-12-01-unit-widget-tests-1.5.0.log),
-[`test-reports/2026-12-01-lab-tests-1.5.0.log`](test-reports/2026-12-01-lab-tests-1.5.0.log)
+[`test-reports/2026-12-01-unit-widget-tests-1.5.1.log`](test-reports/2026-12-01-unit-widget-tests-1.5.1.log),
+[`test-reports/2026-12-01-lab-tests-1.5.1.log`](test-reports/2026-12-01-lab-tests-1.5.1.log)
 and
-[`test-reports/2026-12-01-impeller-glass-1.5.0.log`](test-reports/2026-12-01-impeller-glass-1.5.0.log)
+[`test-reports/2026-12-01-impeller-glass-1.5.1.log`](test-reports/2026-12-01-impeller-glass-1.5.1.log)
 (on the development PC; test reports are not in the public repository).
-Earlier: 1.4.0: 311 of 316 with 5 skipped, 1.3.1: 295 of 297 with 2
-skipped, 1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205 of
-205, 1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed.
+Earlier: 1.5.0: 343 of 350 with 7 skipped, 1.4.0: 311 of 316 with 5
+skipped, 1.3.1: 295 of 297 with 2 skipped, 1.3.0: 290 of 291 with 1
+skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205, 1.1.0: 173 of 173, 1.0.1:
+137 of 137, 1.0.0: 125 of 125 passed.
+
+New in 1.5.1 (the owner's findings with 1.5.0 on 1 December):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Apple TV app launches against the stand-in Home Assistant, which can now behave like the owner's Apple TV (`silentApps`: an app that only opened, and Settings, are not reported; the old app name stays): an app that is not reported is "sent" (blue), never "could not be opened"; an old app name ("Neptune" on the Home screen) no longer stops the request; an app the Apple TV does not have is not sent; one that reports is still "confirmed" | `test/services/home_test.dart` | 2 new, 1 changed | no |
+| Bluetooth shortcut without any report of Settings: wake, Settings, Back x4 for a way 2 pages deep (2 pages, Settings closed, one on the Home screen), Settings again on its list, Up x12, the recorded way; the stand-in TV ends on the Bluetooth page with no screen saver; recording starts at the top wherever Settings was left (Back x6); the number of Back presses per way (3 to 8) | `test/services/home_test.dart` | 1 new, 1 changed | no |
+| Apple Health: Connect asks for sleep and medications in two calls; a copy without the Health permission never calls Apple Health; a failing medications step still connects the sleep; HomeOps closed in the middle of a step: the next start names the step, leaves medications out (or switches the reading off) and does not do it again by itself; "Try medications again" | `test/services/health_test.dart` | 3 new, 1 changed | no |
+| Greetings: the friendly messages are the greeting of "Today" for 3 hours or until the next one (also after midnight), with the day's summary; his own greeting with its own text; never a message or a planned notification, an old open one is resolved; from 1.5.0: Take a break goes, the four become greetings with his times and texts, an automatic Good night stays a scene time of its own, other rules unchanged; the defaults (12, no Take a break) | `test/services/companion_test.dart` | 2 new, 5 changed | no |
+| The start page shows a greeting message in place of the clock's greeting, with its line below the date | `test/ui/neon_test.dart` | (updated) | no |
+| The Apple TV card says "asleep" (not the old app) while it sleeps | `test/ui/home_ui_test.dart` | (updated) | no |
 
 What the 1.5.0 runs found (all fixed before the release build):
 
@@ -175,6 +187,39 @@ toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
 
 1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
 Fire HD 10 Plus): install, start and the same screens, no crash.
+
+### 1.5.1 on the Android 11 emulator
+
+1.5.1 (x86_64 build of the release code, versionName 1.5.1, versionCode 10)
+on a fresh emulator: S2 (lab server), S10 and S14 (the 1.3 and 1.4.0
+checks) and S16 (the 1.5.0 checks) against the stand-in Home Assistant;
+then the stand-in was restarted with `--silent-apps
+YouTube,Neptune,Settings`, so that its Apple TV behaves like the owner's
+(an app that only opened, and Settings, are never reported), and the new
+`emu_s17_v151.ps1` ran (chain_151 19:41-20:05, 1 December; the emulator
+part again in chain_151e 20:41-21:06, see below, where S2, S10, S14, S16
+and S17 all passed; screenshots `v151_*.png` in the toolchain logs).
+
+| Check | Result |
+|---|---|
+| No Take a break | not on the start page, not in Messages → Rules |
+| Greetings | Rules shows Good morning (7:30 AM, every day), Have a nice day (9:00 AM, weekdays), Remember to eat dinner (8:00 PM) and Good night (10:30 PM) as "Greeting in "Today" (no notification)"; Movie time stays a message at set times. At 8:02 PM "Today" greeted with "Remember to eat dinner" in place of "Good evening" |
+| Apple TV that reports nothing | after the stand-in's restart HomeOps connected again by itself; YouTube: "→ Opening YouTube: sent, the Apple TV accepted it" in blue, the request reached the stand-in, no error line; Neptune: "Opening Neptune: sent", the request reached the stand-in, no "already open" |
+| Bluetooth way | "Record the way": HomeOps opened Settings twice (before and after the Back presses), "Recording." with "→ Settings opened at the top (sent; the Apple TV does not report its screen)" and the **Start here** button; Down and OK recorded and saved; then the card's **Bluetooth** button sent the way (`[down, select]`) and said "steps to Bluetooth sent" |
+| The 1.3, 1.4.0 and 1.5.0 checks | S10 and S14 with every section passing (among them the Apple TV power button: asleep, confirmed by the Apple TV, the card "asleep"; Purple confirmed by the bulb; a scene time and the rules list). S16 in chain_151e: the tab order, the start page (no recent activity, the medicine row, 12-hour times, the server meters), Messages from the bell with a back arrow and the folded sections, History, Calendar and Weather from "Today" with a way back, a medicine logged in "Today" ("1/2") and a past day filled in, the Apple TV's now playing, Volume + and the remote's Up at the stand-in, Record the way saved ("Way: Settings, then ↓ OK") and the card's Bluetooth button (Settings opened, the way sent), the 24-hour clock switch and the Apple Health card ("Connect it in HomeOps on your iPhone"). As in 1.5.0 the script's tap on Undo came after the note had closed |
+| Crash check | no HomeOps crash, no FATAL exception, no Flutter error in the log |
+
+Found with the emulator, a fault of the test script (no app change): in
+chain_151, S16 swiped the waiting message away; "Today" then had no
+reminder line (greetings are no longer upcoming messages), so Android
+merged the weather row's tap into the card's accessibility node, and the
+script tapped that node's centre, which is the **Movie time** scene
+button. The scene ran (its Apple TV step said "Opening Neptune: sent" in
+blue, as intended) and switched to Home, where `^Home` matched the "Home
+settings" button, so the rest of S16 ran on the wrong page. A finger on
+the weather row opens Weather as before. The script now taps the row
+itself and selects the Home tab by its exact name; chain_151e ran the
+emulator part again on the same build (S2, S10, S14, S16, S17).
 
 ### 1.5.0 on the Android 11 emulator
 
@@ -435,6 +480,14 @@ development PC with real OpenSSH 9.6, systemd and Docker 29
   "-health-test" IPA keeps its Health permission after Sideloadly are
   untested. Only the Dart side of Apple Health is tested, with a stand-in
   for the iPhone side.
+- 1.5.1: the Apple TV fixes ran against the stand-in Home Assistant set to
+  report nothing, like the owner's Apple TV (unit tests and emulator S17),
+  not against the real one. Open on the real Apple TV: whether Settings
+  opens on its list after the Back presses (tvOS reopens Settings on the
+  page it was left on), and whether opening Settings again ends the screen
+  saver that extra Back presses on the Home screen can start. The Apple
+  Health changes (two steps, the permission check, the step memory) are
+  tested only with a stand-in for the iPhone side.
 - 1.5.0: the Mount button ran only against the lab's image file, not
   against the owner's drive on homeserver2 (its fstab line uses `ntfs-3g`
   and `nofail`; the lab's uses ext4 on a loop device). The Apple TV remote,

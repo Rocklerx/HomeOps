@@ -1,5 +1,5 @@
-df8e17ef305592c81fa572383e132254a02d08cc6b1fcd8549cb5426b8bb8eed  HomeOps-Windows-1.5.0-Setup.exe
-ccd207c6ac7a279b152dd79c587f6abdf39077148fa8908c049d6ca6ad1bfe3b  HomeOps-Windows-1.5.0-portable.zip
-4ac5e843440ef4aaa64d490f383b2d95421d15b5944e42c2de23629ba1f97723  HomeOps-Android-1.5.0.apk
-f6e3186ee46b245d9d92a347dfb1662b301f11cce081627de729843b52cb9945  HomeOps-iOS-1.5.0-unsigned.ipa
-b25d0c29de1d588bf1fc004853239c7716c5ad465c1e7b1ad05ee0e7eaf0e3f7  HomeOps-iOS-1.5.0-health-test.ipa
+9ba68d751b5da18ff2bb2608de40ae915833615a33390fbbbdc093915a5f4019  HomeOps-Windows-1.5.1-Setup.exe
+05166a9e00e6c3278df1004d6a22419c9fb5f5968625682ebb49296e241f70ba  HomeOps-Windows-1.5.1-portable.zip
+fa521d8625177d16d9438609af82a85a94efff50ec8b4d99db8b255169967357  HomeOps-Android-1.5.1.apk
+4dae1c5314fde8c37963795a3406be652305769f6252ce50f006df51c2891ac0  HomeOps-iOS-1.5.1-unsigned.ipa
+ed7fad7be745c4a01597a3c7d83f6f7314908807640d62a7bb1786a8963fac0e  HomeOps-iOS-1.5.1-health-test.ipa
