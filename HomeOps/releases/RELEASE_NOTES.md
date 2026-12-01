@@ -61,6 +61,8 @@ Health, the Apple TV's Bluetooth way).
   rather than built in because the order of the Settings list changes
   between tvOS versions; record it again after a tvOS update if it ends up
   in the wrong place.
+- The card says **asleep** while the Apple TV sleeps, even when it still
+  reports the last app it had open.
 
 ### Calendar: events on the month, and adding them
 
@@ -171,7 +173,52 @@ Checksums are in `SHA256SUMS.txt`, installation steps in `INSTALL.md`.
 
 ## Testing (1.5.0)
 
-The test results of 1.5.0 are added here when the release is published.
+Tested on 30 November and 1 December 2026 on the development PC. Details in
+`docs/TESTING.md` of the project.
+
+- **Automated tests:** 350 tests, 343 passed, 0 failed, 7 skipped. The seven
+  skipped ones are glass pixel tests that need the Impeller renderer; run
+  with `--enable-impeller` all seven passed, including two new ones: the
+  softening behind the tab labels is smooth, and the status line is
+  softened behind its text only. New tests cover the Mount button against
+  the local Ubuntu test server (a small image file listed in its own
+  `/etc/fstab` stands in for the drive: mount and check, "Already mounted",
+  refused while a program uses it, unmounted once free, a drive that is not
+  plugged in, a mount point that is not in fstab, one run at a time, and
+  "Why?"), the Apple TV remote, volume and Bluetooth way, the calendar
+  with adding, changing and deleting events, the Messages page with swipe
+  and Undo, Apple Health with a stand-in for the iPhone side, and the
+  12-hour clock.
+- **Found and fixed while testing:** the drive check did not show the
+  "approve this server's key" prompt at a server's first connection;
+  **Safely unmount** did not see programs using the drive (the check tool,
+  `fuser`, stopped at an option HomeOps gave it; nothing was ever forced,
+  the system just answered "target is busy"); the Apple TV card could
+  name the last app while the Apple TV was asleep.
+- **Android 11 emulator:** the new tab order; the start page without
+  recent activity, with the medicine row, 12-hour times and the server
+  meters; Messages from the bell with a back arrow and the folded
+  sections; the Calendar and Weather pages from "Today"; a medicine logged
+  in "Today" and a past day filled in; the Apple TV's now playing, volume,
+  remote, recording the Bluetooth way and the one-tap **Bluetooth** button
+  (against a stand-in Home Assistant); the 1.3 and 1.4.0 checks again
+  (switching with confirmation, scenes with Undo, the Apple TV power
+  button, the bulb's colours, scene times). No HomeOps crash.
+- **Windows:** built and packaged. It was **not started on this PC**: your
+  own HomeOps is installed and in use here. The installer test was skipped
+  for the same reason. The Windows code is covered by the automated tests.
+- **APK:** signed with the HomeOps key (scheme v2, verified), versionCode
+  9, ARM only (no x86_64 code).
+- **iPhone:** built by GitHub Actions on a Mac (macOS 26, Xcode 26.6,
+  Flutter 3.50.1; an Intel Mac, because no Apple-silicon Mac was free
+  overnight); both IPAs' SHA-256 checked against the ones computed on the
+  Mac; the `-health-test` IPA carries the HealthKit permission (checked in
+  the build log). **Not tested on an iPhone** (none available here).
+- **Not tested:** your drive on homeserver2 (the Mount button ran against
+  the test server only), your Apple TV (remote, volume, the Bluetooth
+  way), changes in your real Google Calendar, Apple Health and the Google
+  sign-in on a real iPhone, a real phone or tablet, Android 9 (Fire HD 10
+  Plus).
 
 ---
 

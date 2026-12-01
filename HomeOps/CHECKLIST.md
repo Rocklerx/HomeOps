@@ -11,10 +11,10 @@ Status per requirement of the HomeOps specification.
 
 | Item | Status | Evidence |
 |---|---|---|
-| Windows installer | Done | `releases/HomeOps-Windows-1.3.1-Setup.exe` (1.3.1): built and packaged. Not test-installed: since 29 Nov the owner's own HomeOps is installed and in use on the development PC, and the test would replace it and delete its data. 1.3.0's installer was test-installed, started and uninstalled cleanly on 28 Nov |
-| Windows executable (portable) | Done | `releases/HomeOps-Windows-1.3.1-portable.zip`; built. Not started on the development PC (it would open the owner's data and contact his servers); covered by the automated tests |
-| Android APK | Done | `releases/HomeOps-Android.apk` (1.3.1, ARM only): signed with the release key and verified (versionCode 7, no x86_64 code). An x86_64 build of the same code was tested through the app's screens on the Android 11 emulator, installed over 1.3.0 (1.0.1 also on Android 9; the Android 9 emulator image no longer boots on this PC). The owner uses 1.0.x to 1.3.0 on his devices |
-| iOS IPA | Done (unsigned), since 1.4.0 | Built by GitHub Actions on a Mac (`.github/workflows/ios.yml`): `HomeOps-iOS-1.4.0-unsigned.ipa` on the GitHub release; signed and installed by the owner with Sideloadly and a free Apple ID. Not tested on an iPhone |
+| Windows installer | Done | `releases/HomeOps-Windows-1.5.0-Setup.exe` (1.5.0): built and packaged. Not test-installed: since 29 Nov the owner's own HomeOps is installed and in use on the development PC, and the test would replace it and delete its data. 1.3.0's installer was test-installed, started and uninstalled cleanly on 28 Nov |
+| Windows executable (portable) | Done | `releases/HomeOps-Windows-1.5.0-portable.zip`; built. Not started on the development PC (it would open the owner's data and contact his servers); covered by the automated tests |
+| Android APK | Done | `releases/HomeOps-Android-1.5.0.apk` (1.5.0, ARM only): signed with the release key and verified (versionCode 9, no x86_64 code). An x86_64 build of the same code was tested through the app's screens on the Android 11 emulator (1.0.1 also on Android 9; the Android 9 emulator image no longer boots on this PC). The owner uses 1.0.x to 1.4.0 on his devices |
+| iOS IPA | Done (unsigned), since 1.4.0 | Built by GitHub Actions on a Mac (`.github/workflows/ios.yml`): `HomeOps-iOS-1.5.0-unsigned.ipa`, and since 1.5.0 `HomeOps-iOS-1.5.0-health-test.ipa` (ad-hoc signature with the HealthKit permission, experimental), on the GitHub release; signed and installed by the owner with Sideloadly and a free Apple ID. Not tested on an iPhone |
 | Release folder with notes, version, SHA-256 checksums, install instructions | Done | `releases/` |
 | Development log and checklist | Done | `DEVELOPMENT_LOG.md`, this file |
 

@@ -231,6 +231,22 @@ log and the neon screens.
 - A bug found by a new pixel test turned out to be the test's own
   backdrop (a ColoredBox without a child has no height in a Row); the
   shader was right.
+- Found by the lab and emulator runs and fixed before the release build:
+  the drive check now runs "interactive", so a server's first connection
+  shows the host-key prompt instead of failing; `fuser` (psmisc) takes no
+  `--` (with it, it reads no names and checks nothing), so the unmount
+  script calls `fuser -m "$M"` (`$M` always starts with `/`); the Apple TV
+  card says "asleep" when the Apple TV reports off / standby, even if it
+  still reports its last app.
+- Lab lessons: programs started in the background through `wsl.exe` are
+  ended when `wsl.exe` returns (also with `setsid`), so the drive test
+  keeps its lock holder and its "in use" program in a `wsl.exe` that stays
+  open; the lab had neither `fuser` nor `lsof` (psmisc added to the lab).
+- CI: the arm64 Macs (`macos-26`) could not be had on the night of 30
+  November ("not acquired by Runner of type hosted", capacity constraints);
+  the iPhone build moved to `macos-26-intel` (same macOS 26 and Xcode 26.6,
+  a standard free runner). Flutter prints that it is deprecating Intel Macs,
+  so this is a stopgap: back to `macos-26` once it is available again.
 - No new packages, no database change (new keys in shared settings and the
   Google cache).
 

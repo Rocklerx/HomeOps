@@ -19,17 +19,30 @@ Earlier: 1.4.0: 311 of 316 with 5 skipped, 1.3.1: 295 of 297 with 2
 skipped, 1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205 of
 205, 1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed.
 
-What the first 1.5.0 runs found (all fixed before the release build):
-three expectations still on the 24-hour clock; the drive check gave up at
-a server's first connection instead of showing the host-key prompt (it now
-shows it, like every other first connection); and four test problems (a
-message one hour old was "yesterday" just after midnight; a pixel test's
-backdrop had no height; in the lab, background programs started through
-`wsl.exe` were ended when `wsl.exe` returned, so the "drive in use" and
-"lock held" cases were not really held; the lab had no `fuser` or `lsof`,
-so the unmount itself was never reached). The drive lab test now keeps its
-lock holder and its "in use" program open while HomeOps runs, and the lab
-has `fuser` (package psmisc, added to the LAB only on 1 December).
+What the 1.5.0 runs found (all fixed before the release build):
+
+- three expectations still on the 24-hour clock;
+- the drive check gave up at a server's first connection instead of
+  showing the host-key prompt (it now shows it, like every other first
+  connection);
+- **Safely unmount did not see programs that use the drive**: it called
+  `fuser -m -- <mount point>`, and fuser (psmisc 23.7) takes no `--`: it
+  stops reading names there, checks nothing and prints nothing. The
+  unmount then went ahead and the system refused it ("target is busy"), so
+  nothing was lost or forced, but the message was the system's instead of
+  "programs still use the drive". Now `fuser -m <mount point>` (the mount
+  point always starts with `/`, so it cannot be taken for an option); the
+  unit test checks the call, and the lab test reaches the refusal;
+- the Apple TV card could name the last app while the Apple TV was asleep
+  (see the emulator section);
+- four test problems: a message one hour old was "yesterday" just after
+  midnight; a pixel test's backdrop had no height; in the lab, background
+  programs started through `wsl.exe` were ended when `wsl.exe` returned, so
+  the "drive in use" and "lock held" cases were not really held; the lab
+  had no `fuser` or `lsof`, so the unmount itself was never reached. The
+  drive lab test now keeps its lock holder and its "in use" program open
+  while HomeOps runs, and the lab has `fuser` (package psmisc, added to the
+  LAB only, on 1 December).
 
 New in 1.5.0 (the owner's list of 30 November, evening):
 
@@ -168,27 +181,29 @@ Fire HD 10 Plus): install, start and the same screens, no crash.
 1.5.0 (x86_64 build of the release code, versionName 1.5.0, versionCode 9)
 on a fresh emulator: S2 (lab server), S10 (stand-in Home Assistant, the 1.3
 checks), S14 (the 1.4.0 checks) and the new `emu_s16_v150.ps1`
-(chain_150b 01:20-01:41, 1 December; S14 again in chain_150c the same
-morning; screenshots `v150_*.png` in the toolchain logs).
+(chain_150b 01:20-01:41, 1 December, then on the final build chain_150d
+09:30-09:53; S14 also in chain_150c; screenshots `v150_*.png` in the
+toolchain logs).
 
 | Check | Result |
 |---|---|
 | Tab bar | Overview, Home, Servers, Files, More, in that order; Services is not in the bar (it is in More) |
 | Start page | no Recent activity; the medicine row in "Today"; times on the 12-hour clock ("Next: Good morning 7:30 AM", the status line "1:37:24 AM"); the servers' lines with LED meters for CPU, RAM, disk and temperature |
-| Messages | open from the bell with "Back to Overview" while the Overview tab stays selected; "Upcoming today" and "History" folded; History opens with its period and kind drop-downs; back returns to Overview. No message was waiting at that moment, so the swipe was not tried here (the widget test swipes, with Undo) |
+| Messages | open from the bell with "Back to Overview" while the Overview tab stays selected; "Upcoming today" and "History" folded; History opens with its period and kind drop-downs; back returns to Overview. chain_150d: a waiting message was swiped away and the note with **Undo** appeared (the script's tap on Undo came after the note had closed; the widget test taps Undo and the message comes back) |
 | Calendar | opens from "Today" with a back arrow: the month grid (December 2026, today marked), the note to sign in to Google first (no Google account here), the next month |
 | Weather | opens from "Today" with a back arrow |
 | Medicine | "Test medicine" added (morning and night): two chips in "Today"; a tap on the morning chip logged it ("taken at 1:37 AM"); in the history, yesterday opened the day editor and the night dose was ticked with a PM time |
 | Apple TV | the card showed what was playing (YouTube, Playing) with back / forward 10 s, previous / next, play / pause and Volume − / +; Volume + reached Home Assistant (`volume_up`); the remote's arrows and OK, Up reached it; "Record the way": HomeOps opened Settings at the top on the stand-in Apple TV, Down and OK were recorded and saved; the card then had a **Bluetooth** button, and one tap opened Settings again and sent the recorded way (`[down, select]`) |
 | Settings | the "24-hour clock" switch; Accounts: the Apple Health card, on Android with "Connect it in HomeOps on your iPhone" |
-| The 1.3 and 1.4.0 checks | S10 and S14 as in 1.4.0: Home Assistant set-up, confirmed and not confirmed switching, Apple TV apps, Good night with Undo and the night clock, Good morning, messages and rules, landscape sidebar; the start page and the Servers meters; the Apple TV power button and the bulb's colours (S14_150C_RESULT); a scene time ("At 7:00 PM, every day") and the rules list |
+| The 1.3 and 1.4.0 checks | S10 and S14 as in 1.4.0: Home Assistant set-up, confirmed and not confirmed switching, Apple TV apps, Good night with Undo and the night clock, Good morning, messages and rules, landscape sidebar; the start page and the Servers meters; the Apple TV power button ("✓ Asleep (the Apple TV confirmed)", the button then "Turn on", the card "Available · asleep" in chain_150d) and the bulb's colours (Purple "(confirmed)" by the bulb, the colour picker, My colours); a scene time ("At 7:00 PM, every day") and the rules list. In chain_150b the two notes were gone before the check looked (they stay 8 s, and a screen dump of the taller 1.5.0 page takes 2-3 s); S14 now looks for them right away, and chain_150c found both |
 | Crash check | no HomeOps crash, no Flutter error in the log |
 
-Seen with the stand-in: after the Apple TV went to sleep, the card's status
-line still said "Neptune is open" (the power button showed "Turn on"),
-because the stand-in Home Assistant keeps the app name of a sleeping Apple
-TV. Whether the real Home Assistant still reports the app in standby is
-open; if it does, the line shows the last app until the Apple TV wakes.
+Found with the stand-in: after the Apple TV went to sleep, the card's
+status line still said "Neptune is open" while the power button said
+"Turn on", because the stand-in keeps the app name of a sleeping Apple TV
+(the real Home Assistant may do the same in standby). Fixed before the
+release build: the card says "asleep" whenever the Apple TV reports off or
+standby (widget test, and S14 in chain_150d).
 
 ### 1.4.0 on the Android 11 emulator
 
