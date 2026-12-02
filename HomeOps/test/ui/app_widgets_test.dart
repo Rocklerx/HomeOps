@@ -106,6 +106,20 @@ void main() {
     await unmount(tester, s);
   });
 
+  // Found in 1.6.0 testing: on a phone, More -> Medicines (from Overview)
+  // opened the history below the More page, so nothing seemed to happen.
+  testWidgets('phone: More -> Medicines shows the medicine history and closes the More page', (tester) async {
+    final s = await pumpApp(tester, phone);
+    await tester.tap(find.descendant(of: find.byType(GlassTabBar), matching: find.text('More')));
+    await settle(tester);
+    expect(find.text('Monitoring'), findsOneWidget);
+    await tester.tap(find.text('Medicines').last);
+    await settle(tester, frames: 12);
+    expect(find.text('Last 30 days · tap a day to fill it in or change it'), findsOneWidget);
+    expect(find.text('Monitoring'), findsNothing, reason: 'the More page is closed');
+    await unmount(tester, s);
+  });
+
   // 1.3.1: Settings was one long list; it is now grouped in tabs.
   testWidgets('settings are grouped in tabs; a tab shows only its own group', (tester) async {
     final s = await pumpApp(tester, phone);

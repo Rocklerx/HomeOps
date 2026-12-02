@@ -371,6 +371,10 @@ class _FileBrowserState extends ConsumerState<FileBrowser> {
         _transfers.wait(t).then((state) {
           if (state == TransferState.completed && mounted) {
             ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+              // Closes by itself like the Undo bar (a bar with a button
+              // otherwise stays until closed).
+              persist: false,
+              duration: const Duration(seconds: 6),
               content: Text('${t.name} downloaded'),
               action: SnackBarAction(
                 label: 'Share / Save',

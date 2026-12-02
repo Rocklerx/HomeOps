@@ -22,6 +22,19 @@ import 'ui/widgets/host_key_dialog.dart';
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final GlobalKey<ScaffoldMessengerState> rootMessengerKey = GlobalKey<ScaffoldMessengerState>(debugLabel: 'messenger');
 
+/// The bar at the bottom for a new message while HomeOps is in front.
+SnackBar messageBar(AppMessage m) => SnackBar(
+      // A bar with a button stays until closed unless told otherwise (it
+      // covered the bottom of the screen for good, found in 1.6.0 testing).
+      persist: false,
+      content: Text(m.body.isEmpty ? m.title : '${m.title} · ${m.body}', maxLines: 2, overflow: TextOverflow.ellipsis),
+      duration: Duration(seconds: m.important ? 10 : 5),
+      action: SnackBarAction(
+        label: 'Open',
+        onPressed: () => rootNavigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => const MessagesScreen())),
+      ),
+    );
+
 class HomeOpsApp extends ConsumerStatefulWidget {
   const HomeOpsApp({super.key});
 
@@ -44,14 +57,7 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
     // only to a user who may see messages).
     _fresh = services.companion.fresh.listen((m) {
       if (!services.users.can(Perm.messages)) return;
-      rootMessengerKey.currentState?.showSnackBar(SnackBar(
-        content: Text(m.body.isEmpty ? m.title : '${m.title} · ${m.body}', maxLines: 2, overflow: TextOverflow.ellipsis),
-        duration: Duration(seconds: m.important ? 10 : 5),
-        action: SnackBarAction(
-          label: 'Open',
-          onPressed: () => rootNavigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => const MessagesScreen())),
-        ),
-      ));
+      rootMessengerKey.currentState?.showSnackBar(messageBar(m));
     });
     // Host key prompts from user-initiated connections are shown as dialogs.
     services.connections.promptHandler = (prompt) {

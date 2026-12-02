@@ -32,7 +32,11 @@ through your own Google Drive, end-to-end encrypted with your passphrase.
 | Home (1.3) | Sockets, bulb, Echo and Apple TV through your own Home Assistant: real states only (a switch shows success only after the device confirmed it), groups, scenes with Undo, essential devices, a night clock. Since 1.4: Apple TV on/off, whites, colours and your own colours for bulbs, scene times (a time or sunrise / sunset; remind or run by itself). Since 1.5: the Apple TV's now playing, volume, a full remote and a one-tap shortcut to its Bluetooth settings (the way is recorded once). |
 | Backups (1.3) | Read-only checks of the backup services, timers and status files you pick: OK, running, failed, overdue. |
 | Calendar (1.3) | Google Calendar and Tasks for the Today card and reminders. Since 1.5: a Calendar page with a dot on every day that has events, the day's events with their details, and adding, changing and deleting events in your Google Calendar. |
-| Apple Health (1.5, experimental) | On the iPhone, HomeOps can read your sleep and the medication doses you log in the Health app (read only) and share them with your other devices through the sync. |
+| Apple Health (1.5, experimental) | On the iPhone, HomeOps can read your sleep and the medication doses you log in the Health app (read only) and share them with your other devices through the sync. Since 1.6 it reads the installed copy's own code signature and says whether the Apple Health permission is really in it. |
+| Users (1.6) | An admin who signs in with a user name and password (only a salted PBKDF2 hash is kept) and users who see only what the admin ticks; a guest preset. Pages a user may not open are not built; Google data, medicines and messages stay the admin's. The round picture on the start page opens the menu. |
+| Layout (1.6) | Your own order of the tab bar, More and the sidebar (2 to 5 tabs on a phone) and of the parts of the start page and the Home page; parts can be hidden. Synced. |
+| Music (1.6) | Your own Navidrome (or another Subsonic server): Listen Now, albums, artists, playlists, favourites, search; an Apple Music style player with Up Next, shuffle, repeat and volume; played songs are reported to the server. Plays on the device, on the Apple TV or other Home Assistant speakers, or on an Echo by Bluetooth. Token sign-in: the password is never sent. |
+| HomeOps Web (1.6) | The start page, Home, Music and the medicine log in a browser, like WhatsApp Web. Served by the Windows app on 127.0.0.1 only and shared with your own tailnet through Tailscale Serve; only the Tailscale logins you list get in, each with a HomeOps user's permissions. |
 
 ## Downloads
 
@@ -53,6 +57,7 @@ is published by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
 - [docs/BUILDING.md](docs/BUILDING.md): build HomeOps for Windows, Android and iOS
 - [docs/TESTING.md](docs/TESTING.md): automated tests and the local test lab, with the latest results
 - [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md): prepare a server (SSH key, sudo, Docker group)
+- [docs/SETUP_1.6.md](docs/SETUP_1.6.md): one-time steps for 1.6 (the Apple Health check, the Apple TV's Bluetooth way again, medicine times, users, layout, music, HomeOps Web)
 - [docs/SETUP_1.5.md](docs/SETUP_1.5.md): one-time steps for 1.5 (Google Calendar changes, the iPhone, Apple Health, the Apple TV's Bluetooth way, the Mount button)
 - [docs/SETUP_1.3.md](docs/SETUP_1.3.md): one-time setup for Google Calendar/Tasks, Home Assistant, Smart Life, Echo, Apple TV and backups
 - [docs/CONNECT_HOME_DEVICES.md](docs/CONNECT_HOME_DEVICES.md): click-by-click guide for the smart home

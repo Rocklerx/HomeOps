@@ -228,7 +228,13 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   }
 
   Future<T?> _push<T>(Widget page, AppSection section) async {
-    if (section != _section) _select(section);
+    if (section != _section) {
+      _select(section);
+    } else if (_moreOpen) {
+      // The page opens below the More page on phones: close it (found in
+      // 1.6.0 testing: More -> Medicines from Overview seemed to do nothing).
+      setState(() => _moreOpen = false);
+    }
     await WidgetsBinding.instance.endOfFrame;
     return _navKeys[section]?.currentState?.push<T>(MaterialPageRoute<T>(builder: (_) => page));
   }

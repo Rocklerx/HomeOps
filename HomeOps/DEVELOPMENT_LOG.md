@@ -300,6 +300,89 @@ log and the neon screens.
   `Semantics(container: true)` around the row would keep it apart; not
   changed in 1.5.1).
 
+## 7e. Version 1.6.0 (2 December 2026)
+
+The owner's list of 1-2 December (15 items), built in five parts and
+committed one by one (A: fixes 1-6, 11, 12; B: layout 7, 8; C: users 9, 10;
+D: music 13; E: HomeOps Web 14; ideas for 15 in the report).
+
+- **Apple Health check (1).** 1.5.1 decided from the embedded provisioning
+  profile; Sideloadly with a free Apple ID can install a copy whose
+  signature lacks `com.apple.developer.healthkit`. `SigningCheck` reads the
+  executable's own code-signature entitlements (the XML plist in the
+  signature blob) and the profile, in Dart; the signature decides. Connect
+  is no longer blocked: HealthKit answers for itself.
+- **Apple TV recording (2).** `openTvSettingsTop`: wake if asleep, open
+  Settings, Up x12; no Back presses and no second launch (those closed
+  Settings and started the screen saver on the owner's TV).
+- **Medicine day (3).** `MedicationRepository.doseDay` (the day starts at
+  2:00 AM), `dosesShownAt` / `nextDoseChange` (shown from 06:00 / 19:00,
+  synced `medicine.showFrom.*`), a logged dose stays 4 s; the companion's
+  "today" is the medicine day, the night reminder stays until 2:00 AM.
+- **Night clock (4)** on the root navigator; **Tasks (5)** on the Calendar
+  page; **tab bar softening (6)**: the shader gets the icon circles, label
+  widths and the selected tab (`uShape`, `uIconText`, `uTextW0/1`,
+  `uSkip`); **sidebar (11)** without the colour blobs; **colour modes
+  (12)**: `Phosphor.filterFor(brightness)`.
+- **Layout (7, 8).** One synced shared setting `layout` (`LayoutPrefs`):
+  sections are never dropped (unplaced ones go to the end), 2-5 tabs, page
+  part order and hidden parts.
+- **Users (9, 10).** `Perm` catalogue, `AppUser`, `AdminLogin`
+  (PBKDF2-SHA256, 60,000 rounds, 16-byte salt, constant-time check), the
+  list and the sign-in synced, the user of a device local. Nobody chosen =
+  "Who is using HomeOps?", never the admin. The shell resets on a user
+  change and never builds a section the user may not see. Found while
+  closing gaps: the pages scenes open (Good morning, Status, night clock)
+  showed Google, medicine and reminder data to anyone; now they follow the
+  user too, with a guest-vs-admin test.
+- **Music (13).** Subsonic API (Navidrome) with token sign-in
+  (`t = md5(password + salt)`, one salt per client so cover links stay
+  cacheable); audioplayers 6.8.1 (MIT) behind an `AudioOut` interface;
+  speakers through Home Assistant (`media_player.play_media` type music;
+  the Apple TV gets the song from Home Assistant over AirPlay) and the Echo
+  by Bluetooth (`select_source` with this device's name; an Echo cannot
+  play a link). Android: `usesCleartextTraffic` (home servers are plain
+  http) and `WAKE_LOCK`, a foreground notification while music plays;
+  iPhone: `UIBackgroundModes audio`, `NSAllowsArbitraryLoadsForMedia`.
+  Bugs found by the tests: a second remote watch listener survived
+  `_stopRemoteWatch` and took the speaker's stop for the end of a song
+  (now one watch only); a song that was starting when the service closed
+  set a disposed notifier (closed guards).
+- **HomeOps Web (14).** Decided with the security rules: no listener open
+  to the network and no sign-in of our own. The Windows app listens on
+  127.0.0.1 only; Tailscale Serve (run by the owner) gives tailnet-only
+  https and adds `Tailscale-User-Login` (it strips that header from
+  callers and does not add it for Funnel or tagged devices); the admin maps
+  logins to HomeOps users. Host check against DNS rebinding, same-origin
+  checks for changes, strict CSP, songs and covers proxied so the browser
+  never sees the music server's sign-in. Phones cannot serve it (no
+  Tailscale Serve there). Bug found by its UI test: a lazily created
+  controller was first read in `dispose` on phones.
+- **Toolchain.** "The input line is too long" came from PATH growing in
+  the long-lived tool shell (the toolchain folders 20 times): `run.bat` and
+  `analyze.bat` use `setlocal`; `env.bat` adds them only when its own
+  `flutter.bat` is not found on PATH.
+- Emulator: S16 (medicines by time, history in More) and S17 (one Settings
+  launch, one Up x12, no Back) updated for 1.6.0; new S18 (account menu,
+  night clock above the tab bar, Tasks, layout, music with a stand-in
+  Navidrome that serves a real WAV tone, users with a guest).
+- **Found by the first emulator run.** The bar for a new message ("Have
+  you taken your morning tablets? · Open") never went away: in this
+  Flutter version a bar with a button stays until it is closed
+  (`SnackBar.persist` is true when there is an action), so it covered the
+  bottom of the screen, and the Apple TV's Remote button under it, for
+  good. It now closes after 5 s (10 s when important), and so does the
+  Files "downloaded" bar (6 s, like the Undo bar). On phones, More ->
+  Medicines from Overview opened the history below the More page, so
+  nothing seemed to happen; a page opened from the More page now closes
+  it. Both have widget tests.
+- **Windows build.** audioplayers_windows brings the header-only Windows
+  Implementation Library (WIL) through a Visual Studio `.targets` file,
+  which the Ninja build cannot read (it even reached the linker):
+  `fatal error C1083: Cannot open include file: 'wil/cppwinrt.h'`.
+  `windows/CMakeLists.txt` adds the WIL include folder to the plugin and
+  takes the `.targets` entry out of its link list.
+
 ## 8. Builds
 
 - Windows: release build with the portable toolchain, packaged as a per-user

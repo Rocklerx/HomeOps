@@ -57,6 +57,19 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# 1.6.0 music: audioplayers_windows brings the Windows Implementation
+# Library (WIL, headers only, fetched by the plugin into packages/) through
+# a Visual Studio .targets file. The Ninja build used for HomeOps cannot read
+# such a file (it would even hand it to the linker), so the headers are
+# added directly and the .targets entry is taken out of the link list.
+if(TARGET audioplayers_windows_plugin)
+  target_include_directories(audioplayers_windows_plugin PRIVATE
+    "${CMAKE_BINARY_DIR}/packages/Microsoft.Windows.ImplementationLibrary/include")
+  get_target_property(_homeops_ap_libs audioplayers_windows_plugin LINK_LIBRARIES)
+  list(FILTER _homeops_ap_libs EXCLUDE REGEX "\\.targets$")
+  set_target_properties(audioplayers_windows_plugin PROPERTIES LINK_LIBRARIES "${_homeops_ap_libs}")
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
