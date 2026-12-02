@@ -96,10 +96,11 @@ the SDK, which is a normal step of building any Android app.
 
 ## 6. Test results
 
-See [docs/TESTING.md](docs/TESTING.md): 1.3.1: 297 automated tests, 295
-passing and 2 skipped (pixel tests of the glass shader that need the
-Impeller renderer; they pass with `--enable-impeller`), including 44
-integration tests against the lab, the stream server for "Play in VLC", the
+See [docs/TESTING.md](docs/TESTING.md): 1.6.0: 423 automated tests, 415
+passing and 8 skipped (pixel tests of the glass shader that need the
+Impeller renderer; they pass with `--enable-impeller`), including 49
+integration tests against the lab. In 1.3.1 (297 tests) they covered,
+among others, 44 integration tests against the lab, the stream server for "Play in VLC", the
 sync encryption (with the RFC 9106 Argon2id test vector), sync between two
 simulated devices, Google sign-in, Drive, Calendar and Tasks against local
 stand-ins, the companion rules with a movable clock, Home Assistant against a

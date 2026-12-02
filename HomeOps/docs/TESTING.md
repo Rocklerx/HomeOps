@@ -2,23 +2,23 @@
 
 ## Latest result
 
-Run on 1 December 2026 (evening) on the development PC (Windows 11, Flutter
-3.50.1), `flutter test --concurrency=1`, version 1.5.1:
+Run on 2 December 2026 (evening) on the development PC (Windows 11, Flutter
+3.50.1), `flutter test --concurrency=1`, version 1.6.0 (commit 42e288f):
 
-**358 tests: 351 passed, 0 failed, 7 skipped.** The unit and widget tests
-(302 passed, 7 skipped) and the lab tests (49 passed) ran separately. The
-seven skipped ones are the Liquid Glass pixel tests, which need the Impeller
+**423 tests: 415 passed, 0 failed, 8 skipped.** The unit and widget tests
+(366 passed, 8 skipped) and the lab tests (49 passed) ran separately. The
+eight skipped ones are the Liquid Glass pixel tests, which need the Impeller
 renderer; run with `flutter test --enable-impeller
-test/ui/glass_refraction_test.dart` all seven passed. The logs are in
-[`test-reports/2026-12-01-unit-widget-tests-1.5.1.log`](test-reports/2026-12-01-unit-widget-tests-1.5.1.log),
-[`test-reports/2026-12-01-lab-tests-1.5.1.log`](test-reports/2026-12-01-lab-tests-1.5.1.log)
+test/ui/glass_refraction_test.dart` all eight passed. The logs are in
+[`test-reports/2026-12-02-unit-widget-tests-1.6.0.log`](test-reports/2026-12-02-unit-widget-tests-1.6.0.log),
+[`test-reports/2026-12-02-lab-tests-1.6.0.log`](test-reports/2026-12-02-lab-tests-1.6.0.log)
 and
-[`test-reports/2026-12-01-impeller-glass-1.5.1.log`](test-reports/2026-12-01-impeller-glass-1.5.1.log)
+[`test-reports/2026-12-02-impeller-glass-1.6.0.log`](test-reports/2026-12-02-impeller-glass-1.6.0.log)
 (on the development PC; test reports are not in the public repository).
-Earlier: 1.5.0: 343 of 350 with 7 skipped, 1.4.0: 311 of 316 with 5
-skipped, 1.3.1: 295 of 297 with 2 skipped, 1.3.0: 290 of 291 with 1
-skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205, 1.1.0: 173 of 173, 1.0.1:
-137 of 137, 1.0.0: 125 of 125 passed.
+Earlier: 1.5.1: 351 of 358 with 7 skipped, 1.5.0: 343 of 350 with 7
+skipped, 1.4.0: 311 of 316 with 5 skipped, 1.3.1: 295 of 297 with 2
+skipped, 1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205
+of 205, 1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed.
 
 New in 1.6.0 (the owner's list of 1-2 December):
 
@@ -238,6 +238,49 @@ toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
 
 1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
 Fire HD 10 Plus): install, start and the same screens, no crash.
+
+### 1.6.0 on the Android 11 emulator
+
+1.6.0 (x86_64 build of the release code, versionName 1.6.0, versionCode 11)
+on a fresh emulator: S2 (lab server), S10 and S14 (the 1.3 and 1.4.0
+checks) and S16 (the 1.5.0 checks, now with 1.6.0's medicines) against the
+stand-in Home Assistant; S17 (the 1.5.1 checks, now with 1.6.0's
+recording) against the stand-in set to report nothing, like the owner's
+Apple TV; and the new `emu_s18_v160.ps1` against a stand-in Navidrome on
+the PC (`tool/fake_subsonic_server.dart`, reached as `10.0.2.2:14533`; a
+made-up library whose songs are a real 6-second WAV tone), then
+`emu_s19_player.ps1` for the full player. The final run is chain_160's
+third (19:07-19:42 on 2 December, commit 42e288f), after a follow-up
+run (chain_160b, 16:04-16:31) and a player check (chain_160d, 18:20-18:30);
+screenshots `v1*.png` in the toolchain logs.
+
+| Check | Result |
+|---|---|
+| Medicines (item 3) | At 15:35 and 16:19 the start page showed the morning dose of a test medicine and not the night one; at 19:24 (after 19:00) both; logged, a dose said "taken at …" and was gone after 4 s; More -> Medicines opened the history above the More page; a past day opened its editor, a dose was ticked and Done closed it |
+| Apple TV recording (item 2) | Against the stand-in set to report nothing, like the owner's Apple TV: **Record again** opened Settings once, sent Up x12 once and no Back (0 Menu presses); the way (Down, OK) was saved and the card's **Bluetooth** button sent it. With the stand-in that reports (S16): now playing, Volume +, the remote's Up, Record the way saved, the Bluetooth button (Settings opened, the way sent). YouTube and Neptune: "sent", no error line |
+| Account picture (item 10) | The round picture where Add server was; its menu: Users, Add server, Arrange pages, Settings |
+| Night clock (item 4) | Opened from the start page's clock: no tab bar; closed with x: the tab bar back |
+| Tasks (item 5) | The Calendar page shows the Tasks card |
+| Layout (item 7) | Settings -> Layout -> "Move Music up": Music in the tab bar, Files moved to More |
+| Music (item 13) | Signed in to the stand-in Navidrome; Album One with its three songs; a tap on First Song played the three 6-second tones one after another (3 streams; "now playing" and "played" reported for each); the mini player, then the full player with play / pause, next, shuffle, repeat, the speaker "This device" and Up Next, on a solid black background (after the fix; S19 at 1, 3, 6 and 10 s, and S18); "Close the player" is the small grabber at the top (its own 252 x 84 button for a screen reader) and closes it; Play at the end of the album starts the last song again (the stand-in got its "now playing" and "played" reports: 3 songs streamed, 5 "played" reports in the final run). In the final run S19's second tap on "Music" hit the page's "Music server" button, so its sign-in steps typed into that form (a script fault); it reached the player through the mini player |
+| Users (item 9) | The admin's sign-in set up (name, user name, password twice); a user "Guest" with the guest list; switched to the guest: only Overview, Home and Servers in the tab bar, no medicine row, no bell; back to the admin with the password |
+| The earlier checks (1.3 to 1.5.1) | S2: the lab server added through the screens, its host key trusted, connected. S10: Home Assistant connected, devices added, a switch confirmed by the device (the screenshot shows "On (confirmed)"; the script's own text check missed the line), a deaf switch "not confirmed", the Apple TV opening Neptune, Good night with Undo and the night clock, Good morning with the calendar and tasks, Messages and Rules; in landscape the sidebar now also lists Music, so Weather and Docker are below its visible part (the script expected them in view). S14: the start page, the glass bar, the servers summary and its meters, the Apple TV's power confirmed, Purple confirmed, a colour of his own saved, a scene time saved. S16: the tab order, the start page, Messages from the bell with a way back, History, Calendar and Weather from "Today", the 24-hour switch and the Apple Health card (as before, the Undo bar had closed before the script's tap). S17: no Take a break, 12 greetings in Rules |
+| Crash check | no HomeOps crash, no FATAL exception and no Flutter error in the log (the emulator's GPU logs Impeller errors for the gradient shader it cannot run, see "What the 1.6.0 runs found") |
+
+Found with the emulator and fixed in the app (see "What the 1.6.0 runs
+found"): in the first run (10:53-12:05) the message bar that never closed,
+which also covered the Apple TV's Remote button so that S16 and S17 could
+not open the remote, and More -> Medicines, which opened the history below
+the More page, so the script's tap on a day landed on the More page's
+Activity tile; in the follow-up run (16:04-16:31) the full player showing
+the page behind it. Faults of the test scripts, fixed along the way: a
+name at the start of a line inside a multi-line screen-reader node (`^`
+only matches the first line); the sign-in dialog, which moves when the
+keyboard closes (the fields are now found again before typing); taps only
+above y=1800 while the Remote button sits at y=1854; the mini player's
+label after its song text. In the second run the emulator was restarted
+by hand during S14 (15:29), so that run's scene-time step failed; it
+passed in the first and the final run.
 
 ### 1.5.1 on the Android 11 emulator
 

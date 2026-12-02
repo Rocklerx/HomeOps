@@ -1,3 +1,174 @@
+# HomeOps 1.6.0 (build 11)
+
+Released 2 December 2026. Install it over any earlier version (1.0.x to
+1.5.1); your servers, history, stored credentials, medicines, smart-home
+devices, scenes and sync settings are kept. 1.6.0 is your list of 1 and 2
+December. The one-time steps are in `SETUP_1.6.md`.
+
+## Fixed in 1.6.0
+
+### Apple Health said the file was installed without the permission
+
+- 1.5.1 decided this from the wrong place. HomeOps now reads the
+  permissions of the copy that is really installed (its own code
+  signature) and says what it found: **Checked on this iPhone: …**.
+- The likely reason for your message: Sideloadly with a free Apple ID
+  signs the `-health-test` file **without** the Apple Health permission,
+  even though it is the right file. The line now shows whether that
+  happened.
+- **Connect** is no longer blocked: **Try Connect anyway** asks Apple
+  Health itself. If the permission is missing, iOS answers with an error;
+  HomeOps does not close.
+
+### Apple TV: "Record the way" did too much
+
+- Before you record, HomeOps now does only your two steps: it opens
+  Settings and moves to the top. Nothing else (no Back presses, no second
+  start, so no closing of Settings and no screen saver). You record every
+  other step yourself, Back included; the **Bluetooth** button then does
+  exactly that. Record the way once again after updating.
+
+### Medicines
+
+- A dose shows on the start page only from its time: morning from
+  **06:00**, night from **19:00** (changeable, synced), until it is logged.
+- A logged dose disappears after about 4 seconds; with nothing due the
+  medicine row is gone. The history is in **More → Medicines**.
+- The medicine day ends at **2:00 AM**, not at midnight: a dose after
+  midnight counts for the evening before, and the night reminder stays
+  until 2:00 AM.
+
+### The night clock showed the tab bar
+
+- The red night clock now opens above everything: no tab bar (portrait)
+  and no sidebar (landscape). The **×** closes it.
+
+### Google Tasks
+
+- The Calendar page has a **Tasks** card: overdue, today, later and
+  without a date, with a link to Google Tasks to tick them off (HomeOps
+  reads them). The chosen day's tasks show under its events.
+- A task reminder now opens the tasks, not the calendar.
+
+### Tab bar: the softening around the icons
+
+- The softening now hugs each icon and its label, and leaves the selected
+  tab out; the large box around the other icons is gone.
+
+### The message bar at the bottom stayed
+
+- A new message shown at the bottom of the screen (for example "Have you
+  taken your morning tablets? · Open") stayed there until it was closed,
+  over the bottom of the page. It now goes away by itself after 5 seconds
+  (10 for important ones); the message itself stays under the bell. The
+  same for the "downloaded" bar in Files.
+
+### Landscape: the sidebar's background
+
+- The coloured light behind the sidebar is gone; it sits on the plain page
+  like the tab bar in portrait.
+
+### Colour modes: backgrounds turned the colour too
+
+- Dark mode: only text and icons take the colour; backgrounds stay black.
+  Light mode: white stays white, text takes the colour. **Full colour**
+  dark is unchanged; **Full colour** light has a little more colour on
+  the cards.
+
+## New in 1.6.0
+
+### Your order for the tab bar and the pages
+
+- **Settings → Layout** (or the picture → **Arrange pages**): the order of
+  the tab bar, More and the sidebar, how many sit in the phone's tab bar
+  (2 to 5), and the order of the start page's and the Home page's parts
+  (scenes, devices, groups, Echo, Apple TV). Parts can be hidden. Synced.
+
+### Users: you, your wife and guests
+
+- Your round picture is where **Add server** was (Add server is in its
+  menu and on the Servers page). The menu: switch user, users, add server,
+  arrange pages, settings, log out.
+- You are the admin and may do everything; you sign in with a user name
+  and a password (only a salted hash is kept). You add users and tick what
+  each may see and do; **Guest (as you described)** is exactly your list.
+- A user sees only what they may: pages they may not open are not even
+  built, apps are seen but not opened, servers are seen but not opened,
+  and your Google data, medicines and messages stay yours (notifications
+  stop on a device while someone else uses it). Back to you needs your
+  password.
+
+### Music with your Navidrome
+
+- **Music** (first in More; move it into the tab bar in Layout): Listen
+  Now (recently added, recently played, most played, discover, Shuffle
+  all), Albums, Artists, Playlists, Favourites and search.
+- An Apple Music style player: the bar above the tab bar, and the full
+  player with the cover over its own colours, the time line, previous,
+  play, next, shuffle, repeat, volume, Up Next (move or swipe songs
+  away), and the heart. Plays in the background. Navidrome learns what was
+  played.
+- **Speaker:** this device; the Apple TV and other speakers in Home
+  Assistant (they play the song themselves; Home Assistant must reach
+  your Navidrome); an **Echo** by Bluetooth from the phone (Echos cannot
+  play a song link). See `SETUP_1.6.md`.
+
+### HomeOps Web (like WhatsApp Web)
+
+- The start page, Home, Music and the medicine log in a browser. A HomeOps
+  on a Windows PC that stays on serves the page and does the work.
+- Private: off until you switch it on; it listens on that PC only and you
+  share it with your own tailnet through Tailscale Serve. Only the
+  Tailscale logins you list get in, each as a HomeOps user with that
+  user's permissions. Nothing is open to the internet. See `SETUP_1.6.md`.
+
+## Not tried here
+
+These need your devices and could only be tried with stand-ins: Apple
+Health on your iPhone, the recording on your Apple TV, your Navidrome
+(the music was tried with a stand-in server, also on an Android
+emulator), the Apple TV and the Echo as speakers, and HomeOps Web through
+a real Tailscale Serve.
+
+## Packages (1.6.0)
+
+| File | Platform |
+|---|---|
+| `HomeOps-Windows-1.6.0-Setup.exe` | Windows 10 (1809) / 11, x64. Per-user installer, no administrator rights needed |
+| `HomeOps-Windows-1.6.0-portable.zip` | Windows 10 / 11, x64. Unzip and run `HomeOps.exe` |
+| `HomeOps-Android-1.6.0.apk` | Android 7.0 and newer phones and tablets (ARM: arm64-v8a, armeabi-v7a) |
+| `HomeOps-iOS-1.6.0-unsigned.ipa` | iPhone, iOS 15 or newer. Unsigned: sign and install it with your own Apple ID (Sideloadly) |
+| `HomeOps-iOS-1.6.0-health-test.ipa` | The same iPhone app with the Apple Health permission (experimental) |
+| `SETUP_1.6.md`, `SETUP_1.5.md`, `SETUP_1.3.md`, `CONNECT_HOME_DEVICES.md`, `homeassistant-docker-compose.yml` | One-time setup guides (`SETUP_1.6.md` is new) |
+
+## Testing (1.6.0)
+
+- **423 automated tests** on the development PC: 415 passed, 8 skipped
+  (the glass pixel tests, which pass with the Impeller renderer). 68 of
+  them are new for this list: the Apple Health check, the Apple TV
+  recording, the medicine day, layout, users, music (with a stand-in
+  Navidrome that checks the sign-in token) and HomeOps Web. 49 of them run
+  against a local Linux test lab.
+- **On an Android 11 emulator** (the same code, built for the emulator),
+  through the app's screens: the medicines shown by time and gone 4 s after
+  logging, a past day from More → Medicines; the Apple TV recording against
+  a stand-in Home Assistant that reports nothing, like your Apple TV
+  (Settings opened once, Up ×12 once, no Back), the way saved and sent by
+  the Bluetooth button; the night clock without the tab bar; the Tasks
+  card; Music moved into the tab bar; the music player with a stand-in
+  Navidrome that plays a real tone (songs one after another, played songs
+  reported); the admin, a guest with your guest list, and back to the
+  admin with the password. No crash; the few steps that did not pass were
+  faults of the test scripts (details in `docs/TESTING.md`).
+- Found and fixed while testing: the message bar that never closed;
+  More → Medicines opening below the More page; the full music player
+  showing the page behind it on some graphics chips; a cancelled download
+  that could be reported as failed on Windows.
+- **iPhone:** both files built on a Mac by GitHub; their checksums match.
+  Not tried on an iPhone here.
+
+---
+
 # HomeOps 1.5.1 (build 10)
 
 Released 1 December 2026. Install it over any earlier version (1.0.x to

@@ -183,7 +183,7 @@ Status per requirement of the HomeOps specification.
 | Item | Status | Notes |
 |---|---|---|
 | 1. Apple Health said the copy was installed without the permission, although the -health-test file was installed | Fixed (not tried on an iPhone) | The app reads its own code-signature entitlements (and the embedded profile) and shows "Checked on this iPhone: ..."; Connect is never blocked ("Try Connect anyway"; a missing entitlement is an error, not a crash). Likely cause: Sideloadly with a free Apple ID signs without HealthKit. Tests with binary-wrapped samples |
-| 2. Apple TV recording did "many random things" | Fixed (not tried on the real Apple TV) | Only two steps before recording: open Settings, Up x12 (wake first if asleep). No Back presses, no second launch. The Bluetooth button = the same + exactly the recorded way. Tests; emulator S17 (one Settings launch, one Up x12, no Back) |
+| 2. Apple TV recording did "many random things" | Fixed (not tried on the real Apple TV) | Only two steps before recording: open Settings, Up x12 (wake first if asleep). No Back presses, no second launch. The Bluetooth button = the same + exactly the recorded way. Tests; emulator S17 with the stand-in set to report nothing like his Apple TV (Settings opened once, Up x12 once, 0 Back presses, the way saved and sent by the Bluetooth button) |
 | 3. Medicines: hide 3-5 s after logging, show from 06:00 / 19:00, reset at 2:00 AM | Done | Shown from the slot's time (synced, changeable) until logged; logged dose gone after 4 s; no row when nothing is due; the medicine day starts 2:00 AM; the night reminder open until 2:00 AM; history in More -> Medicines. Tests (medicine day, show times, next change, night reminder); emulator S16 |
 | 4. Night clock showed the tab bar | Fixed | Opened on the root navigator, above the tab bar and the sidebar. Emulator S18 |
 | 5. Google Tasks did not show; task reminders opened the calendar | Fixed | Tasks card on the Calendar page (overdue, today, later, no date; read only, link to Google Tasks); the day's tasks under its events; task reminders open the tasks. Tests; emulator S18 |
@@ -199,6 +199,8 @@ Status per requirement of the HomeOps specification.
 | 15. Ideas for voice control | In the 1.6.0 report | |
 | Found in 1.6.0 testing: the message bar at the bottom ("... · Open") never closed | Fixed | A bar with a button stays in this Flutter version unless told otherwise (`persist: false` now): 5 s, 10 s when important; the Files "downloaded" bar 6 s. Widget test; on the emulator the bar no longer covers the page (second run) |
 | Found in 1.6.0 testing: on a phone, More -> Medicines from Overview seemed to do nothing | Fixed | The history opened below the More page; a page opened from the More page now closes it. Widget test; emulator S16 (history from More, a past day filled in) |
+| Found in 1.6.0 testing: the full music player showed the page behind it (Android emulator, Impeller on OpenGL ES) | Fixed | That GPU cannot run Impeller's gradient shader, and the blur layer stood over a cover that had not loaded: now a plain black fill, the blur only over a loaded cover, a plain darkening. "Close the player" is its own small button for screen readers. Widget test; emulator S19 (solid black player) |
+| Found in 1.6.0 testing: a cancelled download could be reported as failed on Windows | Fixed | Another program (a virus scanner) can hold the new `.part` file for a moment; its removal now tries again for up to 3 s and the outcome stays "cancelled". Lab test |
 
 ## Terminal
 
