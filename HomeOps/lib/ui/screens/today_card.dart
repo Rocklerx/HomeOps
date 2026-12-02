@@ -207,7 +207,8 @@ class _TodayExtras extends ConsumerWidget {
           if (parts.isNotEmpty)
             InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: g.calendarConnected ? () => openCalendar(context) : null,
+              // 1.6.0: with tasks due, the Calendar page opens at the tasks.
+              onTap: g.calendarConnected || g.tasksConnected ? () => openCalendar(context, tasks: due > 0 || !g.calendarConnected) : null,
               child: Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(children: [

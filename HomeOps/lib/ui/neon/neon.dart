@@ -37,19 +37,51 @@ enum Phosphor {
         Phosphor.red => (1.0, 0.04, 0.02, 1.0),
       };
 
+  /// Brightness (0..1) under which the dark theme stays black in a
+  /// monochrome mode (pages, cards and bars are darker than this).
+  static const darkFloor = 0.09;
+
   /// Colour matrix that maps each pixel's brightness onto the tint; null for
   /// full colour.
-  ColorFilter? get filter {
+  ///
+  /// 1.6.0 (owner: "if i apply red, not only the text appear red but also
+  /// many area of the contents BG appear light red. which is unconfortable
+  /// to look at"): only what stands out from its background takes the
+  /// colour. Dark theme: the dark greys of pages, cards and bars stay black
+  /// (below [darkFloor]), text and icons glow in the colour. Light theme: the
+  /// white stays white, like paper, and the dark text becomes the colour,
+  /// like ink (1.5.x turned the whole white page into the colour).
+  ColorFilter? filterFor(Brightness brightness) {
+    final m = matrixFor(brightness);
+    return m == null ? null : ColorFilter.matrix(m);
+  }
+
+  /// The 4 x 5 colour matrix of [filterFor] (offsets in 0..255).
+  List<double>? matrixFor(Brightness brightness) {
     final t = tint;
     if (t == null) return null;
     final (r, g, b, gain) = t;
     const lr = 0.2126, lg = 0.7152, lb = 0.0722;
-    return ColorFilter.matrix(<double>[
-      r * lr * gain, r * lg * gain, r * lb * gain, 0, 0, //
-      g * lr * gain, g * lg * gain, g * lb * gain, 0, 0,
-      b * lr * gain, b * lg * gain, b * lb * gain, 0, 0,
-      0, 0, 0, 1, 0,
-    ]);
+    if (brightness == Brightness.dark) {
+      final k = gain / (1 - darkFloor);
+      List<double> row(double c) => [c * lr * k, c * lg * k, c * lb * k, 0, -c * k * darkFloor * 255];
+      return <double>[...row(r), ...row(g), ...row(b), 0, 0, 0, 1, 0];
+    }
+    // The ink: the tint darkened to a readable strength on white.
+    final l = r * lr + g * lg + b * lb;
+    final f = (0.3 / l).clamp(0.15, 0.85);
+    // out = ink + brightness * (1 - ink): white stays white, black is ink.
+    List<double> row(double c) => [(1 - c * f) * lr, (1 - c * f) * lg, (1 - c * f) * lb, 0, c * f * 255];
+    return <double>[...row(r), ...row(g), ...row(b), 0, 0, 0, 1, 0];
+  }
+
+  /// [c] through [matrixFor] (for tests): (r, g, b) in 0..255.
+  (int, int, int) apply(Color c, Brightness brightness) {
+    final m = matrixFor(brightness);
+    final v = [c.r * 255, c.g * 255, c.b * 255, c.a * 255];
+    if (m == null) return (v[0].round(), v[1].round(), v[2].round());
+    int ch(int row) => (m[row * 5] * v[0] + m[row * 5 + 1] * v[1] + m[row * 5 + 2] * v[2] + m[row * 5 + 3] * v[3] + m[row * 5 + 4]).round().clamp(0, 255);
+    return (ch(0), ch(1), ch(2));
   }
 }
 
@@ -777,10 +809,23 @@ class NeonCard extends StatelessWidget {
     );
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.alphaBlend(color.withValues(alpha: dark ? tint : tint * 0.6), base),
+        // 1.6.0 (owner: "light with full color have most white look so this
+        // mode can have few more colors"): light cards carry more of their
+        // colour, as a soft wash from the top left, and a faint coloured
+        // shadow. Dark is unchanged ("its perfect").
+        color: dark ? Color.alphaBlend(color.withValues(alpha: tint), base) : null,
+        gradient: dark
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color.alphaBlend(color.withValues(alpha: tint * 2.2), base), Color.alphaBlend(color.withValues(alpha: tint * 0.9), base)],
+              ),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withValues(alpha: dark ? 0.42 : 0.55)),
-        boxShadow: dark ? [BoxShadow(color: color.withValues(alpha: 0.10), blurRadius: 14, spreadRadius: -2)] : null,
+        boxShadow: dark
+            ? [BoxShadow(color: color.withValues(alpha: 0.10), blurRadius: 14, spreadRadius: -2)]
+            : [BoxShadow(color: color.withValues(alpha: 0.14), blurRadius: 12, spreadRadius: -4, offset: const Offset(0, 3))],
       ),
       child: Material(
         type: MaterialType.transparency,

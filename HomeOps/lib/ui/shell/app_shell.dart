@@ -16,6 +16,7 @@ import '../screens/calendar_screen.dart';
 import '../screens/docker_screen.dart';
 import '../screens/files_screen.dart';
 import '../screens/home_screen.dart';
+import '../screens/medication_screen.dart' show MedicationHistoryScreen;
 import '../screens/messages_screen.dart';
 import '../screens/monitoring_screen.dart';
 import '../screens/overview_screen.dart';
@@ -276,10 +277,14 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             if (full) return Scaffold(body: SafeArea(child: content));
             // A hidden page keeps the tab / item it was opened from lit.
             final shown = AppSection.hidden.contains(_section) ? _from : _section;
+            // 1.6.0: the owner's order (Settings → Layout), on all devices.
+            final layout = ref.watch(layoutProvider);
+            final listed = [for (final n in layout.listed([for (final s in AppSection.navOrder) s.name])) AppSection.values.byName(n)];
+            final primary = [for (final n in layout.tabs([for (final s in listed) s.name])) AppSection.values.byName(n)];
             if (mobile) {
-              final inMore = !AppSection.mobilePrimary.contains(shown);
-              final more = AppSection.mobilePrimary.length;
-              final selected = _moreOpen ? more : (inMore ? more : AppSection.mobilePrimary.indexOf(shown));
+              final inMore = !primary.contains(shown);
+              final more = primary.length;
+              final selected = _moreOpen ? more : (inMore ? more : primary.indexOf(shown));
               // Floating glass tab bar; the pages scroll on underneath it
               // (extendBody), their bottom padding includes its height.
               return Scaffold(
@@ -288,7 +293,16 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                   child: Stack(
                     children: [
                       content,
-                      if (_moreOpen) Positioned.fill(child: _MorePage(onSelect: _select)),
+                      if (_moreOpen)
+                        Positioned.fill(
+                          child: _MorePage(
+                            items: [for (final s in listed) if (!primary.contains(s)) s],
+                            onSelect: _select,
+                            // 1.6.0: the medicine history (the row in
+                            // "Today" now hides when nothing is due).
+                            onMedicines: () => unawaited(_push(const MedicationHistoryScreen(), AppSection.overview)),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -298,26 +312,29 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                     if (i == more) {
                       setState(() => _moreOpen = !_moreOpen || !inMore);
                     } else {
-                      _select(AppSection.mobilePrimary[i]);
+                      _select(primary[i]);
                     }
                   },
                   items: [
-                    for (final s in AppSection.mobilePrimary) GlassTabItem(icon: s.icon, selectedIcon: s.selectedIcon, label: s.label),
+                    for (final s in primary) GlassTabItem(icon: s.icon, selectedIcon: s.selectedIcon, label: s.label),
                     const GlassTabItem(icon: Icons.apps_outlined, selectedIcon: Icons.apps, label: 'More'),
                   ],
                 ),
               );
             }
             final expanded = width >= 1100 && _railExpanded;
+            // 1.6.0 (owner: "in landscape modes the nav bar have a BG of a
+            // gradient, which is not inline with portait"): the glass
+            // sidebar sits on the plain page background, like the phone's
+            // tab bar over the page (the coloured light behind it is gone).
             return Scaffold(
               body: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Soft light that the floating glass sidebar shows through.
-                  const GlassBackdrop(),
                   Row(
                     children: [
                       _Sidebar(
+                        sections: listed,
                         expanded: expanded,
                         canExpand: width >= 1100,
                         selected: shown,
@@ -342,6 +359,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
 class _Sidebar extends ConsumerWidget {
   const _Sidebar({
+    required this.sections,
     required this.expanded,
     required this.canExpand,
     required this.selected,
@@ -349,6 +367,8 @@ class _Sidebar extends ConsumerWidget {
     required this.onToggle,
   });
 
+  /// In the owner's order (1.6.0).
+  final List<AppSection> sections;
   final bool expanded;
   final bool canExpand;
   final AppSection selected;
@@ -447,7 +467,7 @@ class _Sidebar extends ConsumerWidget {
                     child: ListView(
                       padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 8),
                       children: [
-                        for (final s in AppSection.navOrder)
+                        for (final s in sections)
                           _NavItem(
                             section: s,
                             selected: s == selected,
@@ -550,14 +570,17 @@ class _NavItem extends StatelessWidget {
 }
 
 class _MorePage extends StatelessWidget {
-  const _MorePage({required this.onSelect});
+  const _MorePage({required this.items, required this.onSelect, required this.onMedicines});
+
+  /// The sections that are not in the tab bar, in the owner's order.
+  final List<AppSection> items;
   final ValueChanged<AppSection> onSelect;
+  final VoidCallback onMedicines;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final items = AppSection.navOrder.where((s) => !AppSection.mobilePrimary.contains(s)).toList();
     // A sheet of glass over the current page, with glass tiles on it.
     return ClipRect(
       child: BackdropFilter(
@@ -589,6 +612,17 @@ class _MorePage extends StatelessWidget {
                           ],
                         ),
                       ),
+                    GlassTile(
+                      onTap: onMedicines,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.medication_outlined, size: 28, color: AppColors.primary),
+                          const SizedBox(height: 8),
+                          Text('Medicines', style: theme.textTheme.labelLarge),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ],

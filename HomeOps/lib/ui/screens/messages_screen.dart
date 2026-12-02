@@ -15,6 +15,8 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/drive_actions.dart';
 import '../widgets/page.dart';
+import 'calendar_screen.dart' show openCalendar;
+import 'medication_screen.dart' show MedicationHistoryScreen;
 import 'scene_sheet.dart';
 import 'scene_triggers.dart';
 import 'server_detail_screen.dart' show ServerTab;
@@ -473,7 +475,7 @@ class MessageCard extends ConsumerWidget {
                   icon: Icon(sceneIcon(services.homeRepo.scene(scene)!.icon), size: 16),
                   label: Text(services.homeRepo.scene(scene)!.name),
                 ),
-              if (open == 'weather' || open == 'medicines' || open == 'today' || open == 'overview' || m.action['server'] is String)
+              if (const {'weather', 'medicines', 'today', 'overview', 'tasks', 'calendar'}.contains(open) || m.action['server'] is String)
                 TextButton.icon(
                   onPressed: () {
                     final shell = ShellController.maybeOf(context);
@@ -481,6 +483,11 @@ class MessageCard extends ConsumerWidget {
                     final server = m.action['server'];
                     if (open == 'weather') {
                       shell.select(AppSection.weather);
+                    } else if (open == 'tasks' || open == 'calendar') {
+                      // 1.6.0: a task reminder opens the tasks.
+                      openCalendar(context, tasks: open == 'tasks');
+                    } else if (open == 'medicines') {
+                      unawaited(shell.push(const MedicationHistoryScreen(), section: AppSection.overview));
                     } else if (server is String) {
                       shell.openServer(server, tab: open == 'backups' ? ServerTab.backups : ServerTab.overview);
                     } else {

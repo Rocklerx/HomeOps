@@ -176,7 +176,11 @@ class CalendarTile extends StatelessWidget {
   }
 }
 
-/// Opens the night clock.
+/// Opens the night clock over the whole app (1.6.0, owner: "in this view
+/// the nav bar is also seen ... remove the the nav bar in this full clock
+/// view screen, there is already a x button we can use to exit"): on the
+/// root navigator, above the tab bar and the sidebar, as the Good night
+/// scene already did.
 void openNightClock(BuildContext context) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const NightClockScreen()));
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const NightClockScreen()));
 

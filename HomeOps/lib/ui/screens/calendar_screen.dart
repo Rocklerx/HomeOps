@@ -6,7 +6,9 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart';
-import '../../services/companion/companion_engine.dart' show CalendarEvent;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../services/companion/companion_engine.dart' show CalendarEvent, TaskItem;
 import '../../services/google/google_data.dart';
 import '../../state/providers.dart';
 import '../neon/neon.dart';
@@ -28,26 +30,41 @@ String eventWhen(CalendarEvent e) {
   return sameDay ? '${Fmt.clock(e.start)} – ${Fmt.clock(end)}' : '${Fmt.dateClock('EEE d MMM,', e.start)} – ${Fmt.dateClock('EEE d MMM,', end)}';
 }
 
+/// What the Calendar page shows first when it is opened (1.6.0): a count
+/// that goes up with every opening, and whether the tasks come first.
+final ValueNotifier<(int, bool)> calendarOpening = ValueNotifier((0, false));
+
 /// Opens the Calendar page (from "Today"): the shell's hidden section, or a
 /// page of its own outside the shell.
-void openCalendar(BuildContext context) {
+void openCalendar(BuildContext context, {bool tasks = false}) {
+  calendarOpening.value = (calendarOpening.value.$1 + 1, tasks);
   final shell = ShellController.maybeOf(context);
   if (shell != null) {
     shell.select(AppSection.calendar);
   } else {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CalendarScreen()));
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CalendarScreen(tasksFirst: tasks)));
   }
 }
+
+/// Opens the Calendar page with the Google Tasks at the top (1.6.0, owner:
+/// "where is google tasks? whenever i receive there is a pending task and i
+/// click on that google calendar opens and it do not show the task").
+void openTasks(BuildContext context) => openCalendar(context, tasks: true);
 
 /// The Calendar page (1.5.0): the month with a dot on every day that has
 /// events, the chosen day's events with their details, and adding,
 /// changing and deleting events straight in Google Calendar (primary
 /// calendar), so Google's own apps and the other devices see them too.
+/// 1.6.0: also the open Google Tasks (overdue, today, later, without a
+/// date), and the tasks due on the chosen day.
 class CalendarScreen extends ConsumerStatefulWidget {
-  const CalendarScreen({super.key, this.initialDay});
+  const CalendarScreen({super.key, this.initialDay, this.tasksFirst = false});
 
   /// The day chosen at first (default: today).
   final DateTime? initialDay;
+
+  /// Show the tasks at the top (opened from a task).
+  final bool tasksFirst;
 
   @override
   ConsumerState<CalendarScreen> createState() => _CalendarScreenState();
@@ -58,6 +75,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   late DateTime _month;
   bool _loading = false;
   String? _error;
+  late bool _tasksFirst = widget.tasksFirst || calendarOpening.value.$2;
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -65,7 +84,26 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final d = widget.initialDay ?? DateTime.now();
     _day = DateTime(d.year, d.month, d.day);
     _month = DateTime(d.year, d.month);
+    calendarOpening.addListener(_opened);
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_load()));
+  }
+
+  @override
+  void dispose() {
+    calendarOpening.removeListener(_opened);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Opened again (the page keeps its state in the shell): tasks first or
+  /// not, from the top, on today.
+  void _opened() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    setState(() => _tasksFirst = calendarOpening.value.$2);
+    _show(now);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_tasksFirst) unawaited(ref.read(servicesProvider).google.refresh());
   }
 
   Future<void> _load({bool force = false}) async {
@@ -198,6 +236,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       valueListenable: g.status,
       builder: (context, s, _) {
         final now = DateTime.now();
+        final tasks = g.openTasks();
         final events = g.cachedMonth(_month);
         final dayEvents = events.where((e) => e.onDay(_day)).toList()
           ..sort((a, b) => a.allDay != b.allDay ? (a.allDay ? -1 : 1) : a.start.compareTo(b.start));
@@ -238,7 +277,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('No events', style: Neon.muted(context, size: 13.5)))
           else
             for (final e in dayEvents) _EventTile(event: e, onTap: () => _details(e)),
+          // 1.6.0: the tasks due that day.
+          for (final t in tasks.where((t) => t.due != null && _sameDay(t.due!, _day))) _TaskTile(task: t, now: now),
         ]);
+        final tasksPanel = _TasksPanel(
+          key: const ValueKey('tasks'),
+          tasks: tasks,
+          now: now,
+          connected: g.tasksConnected,
+          signedIn: s.signedIn,
+          onRefresh: () => unawaited(g.refresh(force: true)),
+        );
         return PageScaffold(
           scrollUnderBar: true,
           leading: hiddenPageBack(context),
@@ -249,19 +298,22 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             if (g.calendarWritable) FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add, size: 18), label: const Text('Event')),
           ],
           body: ListView(
+            controller: _scroll,
             padding: pagePadding(context),
             children: [
               _ConnectNote(status: s, connected: g.calendarConnected, writable: g.calendarWritable, onConnect: () => unawaited(g.connect().then((_) => _load(force: true)))),
+              if (_tasksFirst) ...[tasksPanel, const SizedBox(height: 14)],
               if (wide)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(flex: 3, child: month),
                   const SizedBox(width: 24),
-                  Expanded(flex: 2, child: day),
+                  Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [day, if (!_tasksFirst) ...[const SizedBox(height: 14), tasksPanel]])),
                 ])
               else ...[
                 month,
                 const SizedBox(height: 14),
                 day,
+                if (!_tasksFirst) ...[const SizedBox(height: 14), tasksPanel],
               ],
             ],
           ),
@@ -655,6 +707,112 @@ class _EventEditorState extends State<_EventEditor> {
           child: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Save'),
         ),
       ],
+    );
+  }
+}
+
+bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// When a task is due, in words: "Today", "Tomorrow", "Overdue · Mon 30 Nov",
+/// "Wed 3 Dec".
+String taskDue(TaskItem t, DateTime now) {
+  final d = t.due;
+  if (d == null) return 'No date';
+  final today = DateTime(now.year, now.month, now.day);
+  if (_sameDay(d, today)) return 'Today';
+  if (_sameDay(d, DateTime(today.year, today.month, today.day + 1))) return 'Tomorrow';
+  final text = DateFormat(d.year == now.year ? 'EEE d MMM' : 'EEE d MMM y').format(d);
+  return d.isBefore(today) ? 'Overdue · $text' : text;
+}
+
+/// The open tasks in groups (1.6.0): overdue, today, later (by date), and
+/// without a date. Read only: they are ticked off in Google Tasks.
+class _TasksPanel extends StatelessWidget {
+  const _TasksPanel({super.key, required this.tasks, required this.now, required this.connected, required this.signedIn, required this.onRefresh});
+  final List<TaskItem> tasks;
+  final DateTime now;
+  final bool connected;
+  final bool signedIn;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final today = DateTime(now.year, now.month, now.day);
+    final dated = tasks.where((t) => t.due != null).toList()..sort((a, b) => a.due!.compareTo(b.due!));
+    final groups = <(String, List<TaskItem>)>[
+      ('Overdue', [for (final t in dated) if (t.due!.isBefore(today)) t]),
+      ('Today', [for (final t in dated) if (_sameDay(t.due!, today)) t]),
+      ('Later', [for (final t in dated) if (t.due!.isAfter(today) && !_sameDay(t.due!, today)) t]),
+      ('No date', [for (final t in tasks) if (t.due == null) t]),
+    ];
+    return NeonCard(
+      color: Neon.cyan,
+      tint: 0.04,
+      title: 'Tasks',
+      icon: Icons.checklist,
+      value: connected ? '${tasks.length}' : null,
+      actions: [
+        if (connected) IconButton(tooltip: 'Read the tasks again', visualDensity: VisualDensity.compact, icon: const Icon(Icons.refresh, size: 18), onPressed: onRefresh),
+      ],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!connected)
+          Text(
+            signedIn
+                ? 'Google Tasks is not connected: tap Connect above and tick the Tasks box in the browser.'
+                : 'Sign in to Google first (Settings → Accounts → Sync), then connect Calendar and Tasks here.',
+            style: Neon.muted(context, size: 13),
+          )
+        else if (tasks.isEmpty)
+          Text('No open tasks.', style: Neon.muted(context, size: 13.5))
+        else
+          for (final (name, list) in groups)
+            if (list.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Text(
+                  '$name · ${list.length}',
+                  style: Neon.heading(context, size: 13, color: name == 'Overdue' ? AppColors.warning : null),
+                ),
+              ),
+              for (final t in list) _TaskTile(task: t, now: now),
+            ],
+        if (connected) ...[
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(child: Text('Tick tasks off in Google Tasks; HomeOps reads them.', style: Neon.muted(context, size: 11.5))),
+            TextButton.icon(
+              onPressed: () => unawaited(launchUrl(Uri.parse('https://tasks.google.com/'), mode: LaunchMode.externalApplication)),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('Google Tasks'),
+            ),
+          ]),
+        ],
+      ]),
+    );
+  }
+}
+
+class _TaskTile extends StatelessWidget {
+  const _TaskTile({required this.task, required this.now});
+  final TaskItem task;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final due = taskDue(task, now);
+    final overdue = due.startsWith('Overdue');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.radio_button_unchecked, size: 18, color: overdue ? AppColors.warning : Neon.cyan),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(task.title, style: const TextStyle(fontSize: 14)),
+            Text('Task · $due', style: overdue ? Neon.muted(context, size: 12).copyWith(color: AppColors.warning) : Neon.muted(context, size: 12)),
+          ]),
+        ),
+      ]),
     );
   }
 }

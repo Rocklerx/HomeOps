@@ -24,6 +24,16 @@ import 'discovery_screen.dart';
 import 'medication_screen.dart';
 import 'today_card.dart';
 
+/// The start page's parts that can be arranged (1.6.0), in their default
+/// order, with their names for Settings → Layout.
+const overviewParts = {
+  'today': 'Today (clock, weather, medicines, scenes, Apple TV)',
+  'attention': 'Needs attention',
+  'servers': 'Servers',
+  'actions': 'Terminal, Files, Containers, Discover',
+  'apps': 'Web apps',
+};
+
 /// Start page: what needs attention, quick actions, the servers, the web
 /// apps running on them and the medicine log. Shows the last known data
 /// from the device's database immediately and updates as servers answer.
@@ -106,10 +116,19 @@ class OverviewScreen extends ConsumerWidget {
             if (settings.todayCard) ...[const TodayCard(), const SizedBox(height: 12)],
             if (settings.medicationCard && !settings.todayCard) ...[const MedicationCard(), const SizedBox(height: 12)],
           ];
-          final sideColumn = <Widget>[
-            ...top,
-            if (attention != null) ...[attention, const SizedBox(height: 12)],
-          ];
+          // 1.6.0: the parts in the owner's order (Settings → Layout); on
+          // wide screens Today and the alerts stay in the side column.
+          final parts = <String, List<Widget>>{
+            'today': top,
+            'attention': [if (attention != null) ...[attention, const SizedBox(height: 12)]],
+            'servers': [serversCard, const SizedBox(height: 12)],
+            'actions': [actions, const SizedBox(height: 16)],
+            'apps': [apps],
+          };
+          final order = ref.watch(layoutProvider).visible('overview', overviewParts.keys.toList());
+          const side = {'today', 'attention'};
+          final sideColumn = <Widget>[for (final id in order) if (side.contains(id)) ...parts[id]!];
+          final mainColumn = <Widget>[for (final id in order) if (!side.contains(id)) ...parts[id]!];
 
           // Phones: the status line floats in glass above the tab bar, so the
           // list needs room for it at the end.
@@ -139,24 +158,14 @@ class OverviewScreen extends ConsumerWidget {
                           children: [
                             Expanded(
                               flex: 3,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [serversCard, const SizedBox(height: 12), actions, const SizedBox(height: 16), apps],
-                              ),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: mainColumn),
                             ),
                             const SizedBox(width: 16),
                             SizedBox(width: 380, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sideColumn)),
                           ],
                         )
-                      else ...[
-                        ...top,
-                        if (attention != null) ...[attention, const SizedBox(height: 12)],
-                        serversCard,
-                        const SizedBox(height: 12),
-                        actions,
-                        const SizedBox(height: 16),
-                        apps,
-                      ],
+                      else
+                        for (final id in order) ...parts[id]!,
                     ],
                   ),
                 );

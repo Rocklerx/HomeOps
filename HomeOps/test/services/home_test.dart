@@ -532,50 +532,51 @@ void main() {
     // 1.5.1, the owner: "when i click record the way ... the setting opens
     // up in my tv but app says error settings is not opened". A real Apple
     // TV never reports Settings, so this goes by count.
-    test('Bluetooth shortcut: wakes it, opens Settings at its top, then the recorded way (Settings never reported)', () async {
+    test('Bluetooth shortcut: wakes it, opens Settings, moves to the top, then exactly the recorded way', () async {
       await connect();
       ha.silentApps.add('Settings');
-      // Settings was left deep inside (tvOS opens it there again).
-      ha.tvSettingsDepth = 2;
       expect(home.entity('media_player.apple_tv')!.state, 'standby');
       expect((await home.openTvBluetooth('media_player.apple_tv')).outcome, OpOutcome.failed, reason: 'no way recorded yet');
-      const way = ['down', 'down', 'select', 'down', 'select'];
+      // Settings reopens one page deep; the owner recorded a Back of his
+      // own for that.
+      ha.tvSettingsDepth = 1;
+      const way = ['menu', 'down', 'down', 'select', 'down', 'select'];
       home.saveTvBluetoothPath('media_player.apple_tv', way);
       expect(home.tvBluetoothPath('media_player.apple_tv'), way);
-      expect(HomeService.backsFor(way), 4, reason: 'the way is 2 pages deep: 2 + 1 more page + leaving Settings');
       ha.remoteKeys.clear();
       final r = await home.openTvBluetooth('media_player.apple_tv');
       expect(r.outcome, OpOutcome.sent, reason: r.message);
       expect(r.message, contains('steps to Bluetooth sent'));
-      // Back x4 (2 pages, Settings closed, one on the Home screen); Settings
-      // again (on its list); the top row; then the recorded way.
-      await _until(() => ha.remoteKeys.length >= 4 + HomeService.tvSettingsUpPresses + way.length);
-      expect(ha.remoteKeys, [...List.filled(4, 'menu'), ...List.filled(HomeService.tvSettingsUpPresses, 'up'), ...way]);
+      // 1.6.0: Settings once, the top row, then his way; no Back presses of
+      // HomeOps' own (1.5.1 pressed Back and opened Settings twice).
+      await _until(() => ha.remoteKeys.length >= HomeService.tvSettingsUpPresses + way.length);
+      expect(ha.remoteKeys, [...List.filled(HomeService.tvSettingsUpPresses, 'up'), ...way]);
       final launches = [for (final c in ha.calls) if (c['service'] == 'play_media') (c['service_data']! as Map)['media_content_id']];
-      expect(launches, ['com.apple.TVSettings', 'com.apple.TVSettings']);
+      expect(launches, ['com.apple.TVSettings']);
       expect(ha.calls.any((c) => c['service'] == 'turn_on' && (c['target']! as Map)['entity_id'] == 'media_player.apple_tv'), isTrue);
-      // Where the TV is now: Settings, on the Bluetooth page, no screen saver.
       expect(ha.tvFront, 'com.apple.TVSettings');
-      expect(ha.tvSettingsDepth, 2);
       expect(ha.tvScreensaver, isFalse);
     });
 
-    test('recording starts at the top of Settings, wherever it was left; Back presses are few', () async {
+    // 1.6.0: "i want only 2 navigations to happen before i record my moves,
+    // one is open settings app and second is move to top".
+    test('before recording: open Settings and move to the top, nothing else', () async {
       await connect();
       ha.silentApps.add('Settings');
       ha.put('media_player.apple_tv', 'idle');
       await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
       ha.tvSettingsDepth = 3;
       ha.remoteKeys.clear();
+      final calls = ha.calls.length;
       final r = await home.openTvSettingsTop('media_player.apple_tv');
       expect(r.accepted, isTrue, reason: r.message);
-      await _until(() => ha.remoteKeys.length >= HomeService.tvSettingsBackPresses + HomeService.tvSettingsUpPresses);
-      expect(ha.remoteKeys.where((k) => k == 'menu').length, HomeService.tvSettingsBackPresses);
+      await _until(() => ha.remoteKeys.length >= HomeService.tvSettingsUpPresses);
+      expect(ha.remoteKeys, List.filled(HomeService.tvSettingsUpPresses, 'up'), reason: 'no Back presses');
+      final made = ha.calls.skip(calls).map((c) => c['service']).toList();
+      expect(made, ['play_media', 'send_command'], reason: 'Settings opened once, then one Up command; the Apple TV was awake');
       expect(ha.tvFront, 'com.apple.TVSettings');
-      expect(ha.tvSettingsDepth, 0);
-      expect(HomeService.backsFor(const []), 3);
-      expect(HomeService.backsFor(const ['down', 'select', 'select', 'select', 'select', 'select', 'select', 'select']), 8, reason: 'at most 8');
-      expect(HomeService.backsFor(const ['select', 'menu', 'select']), 3);
+      expect(ha.tvSettingsDepth, 3, reason: 'Settings stays on the page it reopened on; the owner records from there');
+      expect(ha.tvScreensaver, isFalse);
     });
 
     test('a recorded way with other keys is not used', () {

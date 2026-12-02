@@ -15,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/key_dialogs.dart';
 import '../widgets/page.dart';
 import 'glass_settings.dart';
+import 'layout_settings.dart';
 import 'google_data_panel.dart';
 import 'home_settings_screen.dart';
 import 'sleep_screen.dart' show HealthPanel;
@@ -33,6 +34,8 @@ Color _phosphorSwatch(Phosphor p) => switch (p) {
 /// the owner asked for groups.
 enum SettingsTab {
   display('Display', Icons.palette_outlined),
+  // 1.6.0: the order of the tab bar and of the pages' parts.
+  layout('Layout', Icons.dashboard_customize_outlined),
   accounts('Accounts', Icons.manage_accounts_outlined),
   servers('Servers', Icons.dns_outlined),
   security('Security', Icons.shield_outlined),
@@ -284,7 +287,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       ),
       body: TabBarView(
         controller: _tabs,
-        children: [page(display), page(accounts), page(servers), page(security), page(about)],
+        children: [page(display), page(const [LayoutSettings()]), page(accounts), page(servers), page(security), page(about)],
       ),
     );
   }

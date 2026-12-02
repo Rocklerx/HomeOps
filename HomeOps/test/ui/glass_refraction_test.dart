@@ -115,7 +115,7 @@ void main() {
   // Owner, 1.4.0: on fully clear glass the tab labels were hard to read. A
   // small blur goes behind each tab's icon and label only; between the
   // tabs the page stays sharp.
-  Future<(int Function(int x, int y), void Function())> tabBar(WidgetTester tester, {required Widget background, required double labelBlur, double labelTone = 0}) async {
+  Future<(int Function(int x, int y), void Function())> tabBar(WidgetTester tester, {required Widget background, required double labelBlur, double labelTone = 0, TabLabels? tabLabels}) async {
     tester.view.physicalSize = const Size(400, 200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -138,6 +138,7 @@ void main() {
                 tabs: 3,
                 labelBlur: labelBlur,
                 labelTone: labelTone,
+                tabLabels: tabLabels,
                 child: const SizedBox.expand(),
               ),
             ),
@@ -178,6 +179,35 @@ void main() {
     expect(contrast(red, 146, 154, 131), greaterThan(200));
     // Outside the bar: untouched.
     expect(contrast(red, 196, 204, 40), greaterThan(200));
+    dispose();
+  });
+
+  // 1.6.0, owner: "The focus ares is bit larger than icons, the blur must
+  // apply only to the icons which are non-focused ... reduce the area of
+  // blur".
+  testWidgets('the softening hugs each icon and label, and leaves out the selected tab', (tester) async {
+    await tester.runAsync(LiquidGlass.precache);
+    if (!LiquidGlass.refraction) {
+      markTestSkipped('Shader filters need Impeller (flutter test --enable-impeller).');
+      return;
+    }
+    // Tabs of 100 px (glass from x = 50): icons at y = 120 (radius 12),
+    // labels 30 px wide at y = 144; the first tab is selected.
+    final (red, dispose) = await tabBar(
+      tester,
+      background: stripes,
+      labelBlur: 2,
+      tabLabels: const TabLabels(widths: [30, 30, 30], iconY: 20, iconRadius: 12, textY: 44, textHalfHeight: 8, skipX: 50, skipHalfWidth: 46),
+    );
+    // Behind the middle tab's icon and label: blurred.
+    expect(contrast(red, 196, 204, 120), lessThan(70));
+    expect(contrast(red, 196, 204, 144), lessThan(70));
+    // Beside its icon, still inside its slot (the 1.5.x box covered this):
+    // sharp.
+    expect(contrast(red, 226, 232, 120), greaterThan(200));
+    // The selected first tab (in its glass drop): not softened at all.
+    expect(contrast(red, 96, 104, 120), greaterThan(200));
+    expect(contrast(red, 96, 104, 144), greaterThan(200));
     dispose();
   });
 

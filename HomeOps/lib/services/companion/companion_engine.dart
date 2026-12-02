@@ -133,7 +133,8 @@ class CompanionContext {
   final List<BackupStatus> backups;
   final List<DriveStatus> drives;
 
-  String get today => MedicationRepository.dayOf(now);
+  /// Today's medicine day (1.6.0: it starts at 2:00 AM).
+  String get today => MedicationRepository.doseDay(now);
 
   List<Medication> pendingFor(DoseSlot slot, {String? day}) => [
         for (final m in medicines)
@@ -340,7 +341,11 @@ abstract final class CompanionEngine {
               key: '$key:${t.replaceAll(':', '')}',
               rule: r,
               dueAt: ReminderRule.at(day, t),
-              until: slot == DoseSlot.morning ? DateTime(day.year, day.month, day.day, 14) : end,
+              // 1.6.0: the night dose is open until the medicine day ends
+              // (2:00 AM), so a late dinner still gets its reminder.
+              until: slot == DoseSlot.morning
+                  ? DateTime(day.year, day.month, day.day, 14)
+                  : DateTime(day.year, day.month, day.day + 1, MedicationRepository.dayStartHour),
               title: r.title,
               body: pending.map((m) => m.title).join(', '),
               action: {'slot': slot.name, 'day': dayId, 'open': 'medicines'},
@@ -371,7 +376,8 @@ abstract final class CompanionEngine {
               until: end,
               title: due.length == 1 ? 'You have an unfinished task' : 'You have ${due.length} unfinished tasks',
               body: due.take(3).map((t) => t.title).join(' · ') + (due.length > 3 ? ' …' : ''),
-              action: const {'open': 'today'},
+              // 1.6.0: opens the Calendar page at the tasks.
+              action: const {'open': 'tasks'},
             ),
         ];
       case RuleKind.event:
@@ -387,7 +393,7 @@ abstract final class CompanionEngine {
                 until: e.start,
                 title: r.title,
                 body: '${e.title} at ${_clock.format(e.start)} (in $before min)',
-                action: const {'open': 'today'},
+                action: const {'open': 'calendar'},
               ),
         ];
       case RuleKind.rain:

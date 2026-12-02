@@ -752,38 +752,20 @@ class HomeService {
     _bump();
   }
 
-  /// Back (Menu) presses before recording the way: enough to leave any page
-  /// Settings may have been left on (Settings → Remotes and Devices →
-  /// Bluetooth → a device is 3 pages deep) and Settings itself.
-  static const tvSettingsBackPresses = 6;
-
   /// Rows Up that reach the first row of the Settings list from any row.
   static const tvSettingsUpPresses = 12;
 
-  /// Back presses for the shortcut with the recorded [path]: Settings was
-  /// most likely left where the way ends (or one page deeper, on the sound
-  /// bar), so the way's depth plus one, plus one to leave Settings. Few
-  /// presses, because extra ones on the Home screen can start the screen
-  /// saver (opening Settings again ends it).
-  static int backsFor(List<String> path) {
-    var depth = 0;
-    for (final k in path) {
-      if (k == 'select') depth++;
-      if (k == 'menu' && depth > 0) depth--;
-    }
-    return (depth + 2).clamp(3, 8);
-  }
-
-  /// Opens Settings at the top of its list (1.5.1).
+  /// Opens Settings and moves to the top (1.6.0): exactly two moves.
   ///
-  /// The Apple TV does not report which app is in front (Home Assistant's
-  /// app is the one that last played something), so this goes by count:
-  /// wake it (its power state IS reported), open Settings, press Back
-  /// [backs] times (default [tvSettingsBackPresses]) so it leaves whatever
-  /// page it was left on (tvOS reopens Settings there) and closes, open it
-  /// again (now on its list) and go to the first row. The result is "sent":
-  /// the Apple TV accepted every request; it cannot say what is on screen.
-  Future<OpResult> openTvSettingsTop(String entityId, {int? backs}) async {
+  /// Owner, 1.5.1: "its opening settings and closing it and goes to
+  /// screensaver ... so i want only 2 navigations to happen before i record
+  /// my moves, one is open settings app and second is move to top. thats it,
+  /// i will record everything else myself". 1.5.1 pressed Back several times
+  /// and opened Settings a second time; now: open Settings, then Up
+  /// [tvSettingsUpPresses] times. A sleeping Apple TV is woken first (its
+  /// power state is reported; waking moves nothing on the screen). The
+  /// result is "sent": the Apple TV does not report what is on screen.
+  Future<OpResult> openTvSettingsTop(String entityId) async {
     final c = _conn;
     if (c == null) return const OpResult.failed('Home Assistant is not connected.');
     final e = _entities[entityId];
@@ -817,12 +799,9 @@ class HomeService {
       }
       step('Opening Settings…');
       await launch();
-      step('Going to the top of Settings…');
-      await c.callService('remote', 'send_command', entityId: remote, data: {'command': 'menu', 'num_repeats': (backs ?? tvSettingsBackPresses).clamp(1, 10), 'delay_secs': 0.4});
-      await Future<void>.delayed(tvSettle);
-      await launch();
+      step('Moving to the top…');
       await c.callService('remote', 'send_command', entityId: remote, data: {'command': 'up', 'num_repeats': tvSettingsUpPresses, 'delay_secs': 0.12});
-      return _finish(entityId, OpResult.sent('Settings opened at the top (sent; the Apple TV does not report its screen)', state: _entities[entityId]));
+      return _finish(entityId, OpResult.sent('Settings opened and moved to the top (sent; the Apple TV does not report its screen)', state: _entities[entityId]));
     } on HaException catch (x) {
       return _finish(entityId, OpResult.failed('Settings could not be opened: ${x.message}'));
     } catch (x) {
@@ -830,11 +809,12 @@ class HomeService {
     }
   }
 
-  /// The Bluetooth shortcut: Settings at the top, then the recorded way.
+  /// The Bluetooth shortcut: the same two moves as before recording (open
+  /// Settings, move to the top), then exactly the recorded way.
   Future<OpResult> openTvBluetooth(String entityId) async {
     final path = tvBluetoothPath(entityId);
     if (path.isEmpty) return const OpResult.failed('Record the way to Bluetooth first (Remote → Bluetooth shortcut).');
-    final top = await openTvSettingsTop(entityId, backs: backsFor(path));
+    final top = await openTvSettingsTop(entityId);
     if (!top.accepted) return top;
     final c = _conn;
     if (c == null) return _finish(entityId, const OpResult.failed('Home Assistant is not connected.'));

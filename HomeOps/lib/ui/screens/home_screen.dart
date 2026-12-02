@@ -26,12 +26,23 @@ const quickApps = ['Neptune', 'YouTube', 'Netflix'];
 
 /// Smart home: scenes, sockets and the bulb, groups, Echo and Apple TV,
 /// through Home Assistant.
+/// The Home page's parts that can be arranged (1.6.0), in their default
+/// order, with their names for Settings → Layout.
+const homeParts = {
+  'scenes': 'Scenes',
+  'devices': 'Devices (sockets, bulbs)',
+  'groups': 'Groups',
+  'echo': 'Echo',
+  'appletv': 'Apple TV',
+};
+
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final services = ref.watch(servicesProvider);
+    final order = ref.watch(layoutProvider).visible('home', homeParts.keys.toList());
     final home = services.home;
     final devices = (ref.watch(homeDevicesProvider).value ?? home.repo.devices()).where((d) => !d.hidden).toList();
     final groups = ref.watch(homeGroupsProvider).value ?? const <HomeGroup>[];
@@ -58,9 +69,6 @@ class HomeScreen extends ConsumerWidget {
             padding: pagePadding(context),
             children: [
               _StatusBanner(status: st),
-              const SectionHeader(title: 'Scenes', icon: Icons.auto_awesome_outlined),
-              const SceneButtons(),
-              const SizedBox(height: 20),
               if (st.phase == HomePhase.notSetUp)
                 EmptyState(
                   icon: Icons.home_outlined,
@@ -84,43 +92,53 @@ class HomeScreen extends ConsumerWidget {
                     label: const Text('Choose devices'),
                   ),
                 ),
-              if (switches.isNotEmpty) ...[
-                const SectionHeader(
-                  title: 'Devices',
-                  icon: Icons.power_outlined,
-                  subtitle: 'Green = on · red = off · grey = unavailable. A change shows only after the device confirmed it.',
-                ),
-                if (sockets.length > 1)
-                  Padding(padding: const EdgeInsets.only(bottom: 8), child: _GroupSummary(name: 'All sockets', ids: [for (final d in sockets) d.entityId])),
-                Wrap(spacing: 10, runSpacing: 10, children: [for (final d in switches) DeviceTile(device: d)]),
-                const SizedBox(height: 20),
-              ],
-              if (groups.isNotEmpty) ...[
-                const SectionHeader(title: 'Groups', icon: Icons.workspaces_outline),
-                for (final g in groups)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: NeonCard(
-                      color: AppColors.primary,
-                      tint: 0.03,
-                      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(g.name, style: Neon.heading(context, size: 14)),
-                        _GroupSummary(name: '', ids: g.entities),
-                      ]),
+              // 1.6.0: the parts in the owner's order (Settings → Layout).
+              for (final id in order) ...switch (id) {
+                'scenes' => [
+                    const SectionHeader(title: 'Scenes', icon: Icons.auto_awesome_outlined),
+                    const SceneButtons(),
+                    const SizedBox(height: 20),
+                  ],
+                'devices' when switches.isNotEmpty => [
+                    const SectionHeader(
+                      title: 'Devices',
+                      icon: Icons.power_outlined,
+                      subtitle: 'Green = on · red = off · grey = unavailable. A change shows only after the device confirmed it.',
                     ),
-                  ),
-                const SizedBox(height: 12),
-              ],
-              if (echos.isNotEmpty) ...[
-                const SectionHeader(title: 'Echo', icon: Icons.speaker_outlined),
-                for (final d in echos) Padding(padding: const EdgeInsets.only(bottom: 10), child: EchoCard(device: d)),
-                const SizedBox(height: 10),
-              ],
-              if (tvs.isNotEmpty) ...[
-                const SectionHeader(title: 'Apple TV', icon: Icons.tv_outlined),
-                for (final d in tvs) Padding(padding: const EdgeInsets.only(bottom: 10), child: AppleTvCard(device: d)),
-              ],
+                    if (sockets.length > 1)
+                      Padding(padding: const EdgeInsets.only(bottom: 8), child: _GroupSummary(name: 'All sockets', ids: [for (final d in sockets) d.entityId])),
+                    Wrap(spacing: 10, runSpacing: 10, children: [for (final d in switches) DeviceTile(device: d)]),
+                    const SizedBox(height: 20),
+                  ],
+                'groups' when groups.isNotEmpty => [
+                    const SectionHeader(title: 'Groups', icon: Icons.workspaces_outline),
+                    for (final g in groups)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: NeonCard(
+                          color: AppColors.primary,
+                          tint: 0.03,
+                          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(g.name, style: Neon.heading(context, size: 14)),
+                            _GroupSummary(name: '', ids: g.entities),
+                          ]),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                  ],
+                'echo' when echos.isNotEmpty => [
+                    const SectionHeader(title: 'Echo', icon: Icons.speaker_outlined),
+                    for (final d in echos) Padding(padding: const EdgeInsets.only(bottom: 10), child: EchoCard(device: d)),
+                    const SizedBox(height: 10),
+                  ],
+                'appletv' when tvs.isNotEmpty => [
+                    const SectionHeader(title: 'Apple TV', icon: Icons.tv_outlined),
+                    for (final d in tvs) Padding(padding: const EdgeInsets.only(bottom: 10), child: AppleTvCard(device: d)),
+                    const SizedBox(height: 10),
+                  ],
+                _ => const <Widget>[],
+              },
             ],
           ),
         );

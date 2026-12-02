@@ -5,6 +5,7 @@ import 'package:homeops/data/database.dart';
 import 'package:homeops/data/medication_repository.dart';
 import 'package:homeops/data/repositories.dart';
 import 'package:homeops/services/health/health_service.dart';
+import 'package:homeops/services/health/signing_check.dart';
 
 /// Waits (real time) until [ok].
 Future<void> _until(bool Function() ok) async {
@@ -118,15 +119,53 @@ void main() {
       expect(SharedSettings(db).get(HealthService.sleepKey), contains('2026-12-01'));
     });
 
-    // 1.5.1: "If i click connect in apple health the app closes".
-    test('a copy without the Health permission never calls Apple Health', () async {
-      entitled = 'no';
+    // 1.6.0: "its showing 'the copy of homeops was installed without the
+    // apple health permission ...' but infact i installed the -health-test
+    // ipa only". The signature decides; Apple Health is asked anyway and its
+    // own answer is shown.
+    test('without the permission in the signature, Connect still asks Apple Health and shows its answer', () async {
+      entitled = 'yes'; // the profile as the iPhone side read it
+      h.dispose();
+      h = HealthService(
+        shared: SharedSettings(db),
+        settings: SettingsRepository(db),
+        meds: meds,
+        channel: channel,
+        supported: true,
+        clock: () => DateTime(2026, 12, 1, 9),
+        signing: () async => const SigningCheck(profileFound: true, profile: false, signature: false),
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c);
+        if (c.method == 'authorize') return {'ok': false, 'error': 'Missing com.apple.developer.healthkit entitlement.'};
+        return {'health': true, 'medications': true, 'entitled': entitled};
+      });
       await h.start();
-      expect(h.status.value.entitled, 'no');
+      expect(h.status.value.entitled, 'no', reason: 'the signature wins over the profile answer');
+      expect(h.status.value.signing, contains('no Apple Health'));
       await h.connect();
-      expect(calls.map((c) => c.method), ['available']);
+      expect(calls.map((c) => c.method), ['available', 'authorize']);
       expect(h.status.value.on, isFalse);
-      expect(h.status.value.error, contains('Health permission'));
+      expect(h.status.value.error, contains('Sideloadly'));
+      expect(SettingsRepository(db).all()[HealthService.stepKey], '', reason: 'the step finished');
+    });
+
+    test('a signature with Apple Health is "yes" whatever the profile reading said', () async {
+      entitled = 'no';
+      h.dispose();
+      h = HealthService(
+        shared: SharedSettings(db),
+        settings: SettingsRepository(db),
+        meds: meds,
+        channel: channel,
+        supported: true,
+        clock: () => DateTime(2026, 12, 1, 9),
+        signing: () async => const SigningCheck(profileFound: true, profile: true, signature: true),
+      );
+      await h.start();
+      expect(h.status.value.entitled, 'yes');
+      await h.connect();
+      expect(h.status.value.on, isTrue);
     });
 
     test('the medications step failing still connects the sleep', () async {

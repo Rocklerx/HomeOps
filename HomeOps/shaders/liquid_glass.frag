@@ -32,6 +32,20 @@ uniform vec2 uLabel;
 uniform float uFeather;
 uniform float uLegible;
 uniform float uTone;
+// 1.6.0 (owner: "The focus ares is bit larger than icons, the blur must
+// apply only to the icons which are non-focused ... reduce the area of
+// blur"): with uShape = 1 the area hugs each tab's icon (a circle) and its
+// label (a capsule as wide as the label) instead of one box per tab, and it
+// leaves out the selected tab, which has its own glass drop. uIconText =
+// (icon centre y, icon radius, label centre y, label half height) from the
+// top of the glass; uTextW0 / uTextW1 = half widths of the labels of tabs
+// 0..3 / 4..5; uSkip = (centre x, half width) of the selected drop (half
+// width 0 = none). uShape = 0 keeps one box per tab (the status line).
+uniform float uShape;
+uniform vec4 uIconText;
+uniform vec4 uTextW0;
+uniform vec2 uTextW1;
+uniform vec2 uSkip;
 // Set by the engine: the backdrop.
 uniform sampler2D uTexture;
 
@@ -74,11 +88,31 @@ vec4 blurAt(vec2 px, float sigma) {
   return sum / wsum;
 }
 
+// Half width of the label of tab i (uShape = 1).
+float textHalfWidth(float i) {
+  if (i < 0.5) return uTextW0.x;
+  if (i < 1.5) return uTextW0.y;
+  if (i < 2.5) return uTextW0.z;
+  if (i < 3.5) return uTextW0.w;
+  if (i < 4.5) return uTextW1.x;
+  return uTextW1.y;
+}
+
 // 1 behind the icon + label of the nearest tab, fading to 0 over uFeather.
 float labelMask(vec2 p, vec2 glass) {
   float w = glass.x / uTabs;
   float i = clamp(floor(p.x / w), 0.0, uTabs - 1.0);
-  vec2 q = p - vec2((i + 0.5) * w, glass.y * 0.5);
+  float cx = (i + 0.5) * w;
+  if (uShape > 0.5) {
+    float dIcon = length(p - vec2(cx, uIconText.x)) - uIconText.y;
+    float dText = sdRoundRect(p - vec2(cx, uIconText.z), vec2(textHalfWidth(i), uIconText.w), uIconText.w);
+    float m = 1.0 - smoothstep(0.0, uFeather, min(dIcon, dText));
+    if (uSkip.y > 0.0) {
+      m *= smoothstep(uSkip.y, uSkip.y + uFeather, abs(p.x - uSkip.x));
+    }
+    return m;
+  }
+  vec2 q = p - vec2(cx, glass.y * 0.5);
   float sd = sdRoundRect(q, uLabel, min(uLabel.x, uLabel.y) * 0.6);
   return 1.0 - smoothstep(0.0, uFeather, sd);
 }

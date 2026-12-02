@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_settings.dart';
+import '../data/layout_prefs.dart';
 import '../data/medication_repository.dart';
 import '../models/activity.dart';
 import '../models/server.dart';
@@ -51,6 +52,16 @@ final sharedSettingsProvider = StreamProvider<int>((ref) {
   var n = 0;
   return _watchTable(ref, 'shared_settings', (_) => n++);
 });
+
+/// The owner's order of the sections and of each page's parts (1.6.0,
+/// synced to his other devices).
+final layoutProvider = Provider<LayoutPrefs>((ref) {
+  ref.watch(sharedSettingsProvider);
+  return LayoutPrefs.decode(ref.watch(servicesProvider).shared.get(LayoutPrefs.key));
+});
+
+/// Saves [layout] (all devices get it with the sync).
+void saveLayout(WidgetRef ref, LayoutPrefs layout) => ref.read(servicesProvider).shared.set(LayoutPrefs.key, layout.encode());
 
 /// Devices picked for the Home page (synced).
 final homeDevicesProvider = StreamProvider<List<HomeDevice>>((ref) => _watchTable(ref, 'home_devices', (s) => s.homeRepo.devices()));

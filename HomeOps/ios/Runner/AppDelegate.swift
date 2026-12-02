@@ -23,12 +23,13 @@ import UIKit
 /// doses logged in the Health app's Medications. Read only: HomeOps never
 /// writes to Apple Health. Channel "homeops/health".
 ///
-/// 1.5.1 (HomeOps closed on "Connect" on the owner's iPhone): HealthKit is
-/// only called when the installed copy has the Health permission in its
-/// provisioning profile; sleep and medications are asked for in two
-/// separate steps, each started on the main thread; the medication dose
-/// type is never put into the normal permission request (it is shared
-/// through the medications, one by one).
+/// 1.5.1 (HomeOps closed on "Connect" on the owner's iPhone): sleep and
+/// medications are asked for in two separate steps, each started on the
+/// main thread; the medication dose type is never put into the normal
+/// permission request (it is shared through the medications, one by one).
+/// 1.6.0: whether this copy has the Health permission is read in Dart (from
+/// its signature and profile) and shown; HealthKit is asked either way and
+/// answers itself.
 final class HomeOpsHealth: NSObject, FlutterPlugin {
   private let store = HKHealthStore()
 
@@ -93,16 +94,16 @@ final class HomeOpsHealth: NSObject, FlutterPlugin {
     return (entitlements["com.apple.developer.healthkit"] as? Bool) == true ? "yes" : "no"
   }
 
-  private static let noEntitlement = "entitlement: this copy of HomeOps was installed without the Apple Health permission (com.apple.developer.healthkit)."
-
   /// Step 1: the sleep permission (the usual Health sheet).
+  ///
+  /// 1.6.0: asked also when the profile does not list Apple Health. Without
+  /// the permission HealthKit answers with an error ("Missing
+  /// com.apple.developer.healthkit entitlement"), it does not crash; the
+  /// owner then sees Apple Health's own answer. (1.5.1 never asked, and told
+  /// him to install the file he had installed.)
   private func authorizeSleep(_ result: @escaping FlutterResult) {
     guard HKHealthStore.isHealthDataAvailable(), let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
       reply(result, ["ok": false, "error": "Apple Health is not available on this device."])
-      return
-    }
-    if healthEntitlement() == "no" {
-      reply(result, ["ok": false, "error": HomeOpsHealth.noEntitlement])
       return
     }
     let read: Set<HKObjectType> = [sleepType]
@@ -125,10 +126,6 @@ final class HomeOpsHealth: NSObject, FlutterPlugin {
       reply(result, ["ok": false, "error": "Apple Health is not available on this device."])
       return
     }
-    if healthEntitlement() == "no" {
-      reply(result, ["ok": false, "error": HomeOpsHealth.noEntitlement])
-      return
-    }
     DispatchQueue.main.async {
       self.store.requestPerObjectReadAuthorization(for: HKObjectType.userAnnotatedMedicationType(), predicate: nil) { ok, error in
         var answer: [String: Any] = ["ok": ok]
@@ -141,10 +138,6 @@ final class HomeOpsHealth: NSObject, FlutterPlugin {
   private func sleep(from: Date, to: Date, _ result: @escaping FlutterResult) {
     guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
       reply(result, [])
-      return
-    }
-    if healthEntitlement() == "no" {
-      reply(result, FlutterError(code: "health", message: HomeOpsHealth.noEntitlement, details: nil))
       return
     }
     let predicate = HKQuery.predicateForSamples(withStart: from, end: to, options: [])
@@ -165,10 +158,6 @@ final class HomeOpsHealth: NSObject, FlutterPlugin {
 
   @available(iOS 26.0, *)
   private func doses(from: Date, to: Date, _ result: @escaping FlutterResult) {
-    if healthEntitlement() == "no" {
-      reply(result, FlutterError(code: "health", message: HomeOpsHealth.noEntitlement, details: nil))
-      return
-    }
     Task {
       do {
         let medications = try await HKUserAnnotatedMedicationQueryDescriptor(predicate: nil, limit: nil).result(for: store)

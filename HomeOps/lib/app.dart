@@ -119,7 +119,14 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
           // ignore: deprecated_member_use
           child: MaterialUiCompatibilityBridge(child: child!),
         );
-        final filter = Phosphor.parse(settings.phosphor).filter;
+        // 1.6.0: dark and light themes get different matrices (see
+        // Phosphor.filterFor).
+        final dark = switch (settings.themeMode) {
+          AppThemeMode.dark => true,
+          AppThemeMode.light => false,
+          AppThemeMode.system => MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+        };
+        final filter = Phosphor.parse(settings.phosphor).filterFor(dark ? Brightness.dark : Brightness.light);
         return filter == null ? bridged : ColorFiltered(colorFilter: filter, child: bridged);
       },
       home: const AppShell(),

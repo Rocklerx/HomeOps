@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/companion_repository.dart' show SharedSettings;
 import '../../data/medication_repository.dart';
 import '../../services/companion/companion_models.dart' show ReminderRule, RuleKind;
 import '../../state/providers.dart';
@@ -17,21 +20,65 @@ IconData slotIcon(DoseSlot s) => s == DoseSlot.morning ? Icons.wb_sunny_outlined
 void _openHistory(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MedicationHistoryScreen()));
 void _openManage(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MedicationManageScreen()));
 
+/// From when "Today" shows the doses of [slot] (`HH:mm`, synced).
+String doseShowFrom(SharedSettings shared, DoseSlot slot) {
+  final v = shared.get(doseShowKey(slot));
+  return v != null && ReminderRule.isTime(v) ? v : doseShowFromDefaults[slot]!;
+}
+
+/// Shared setting with the show time of [slot]'s doses.
+String doseShowKey(DoseSlot slot) => 'medicine.showFrom.${slot.name}';
+
 /// The medicine log in one row (1.5.0: small, and part of the "Today" card):
-/// a chip for each of today's doses, morning first. Tap one to log it now,
-/// tap again to undo. The calendar button opens the history, where earlier
-/// days can be filled in or changed. Only a record: no advice.
-class MedicineRow extends ConsumerWidget {
+/// a chip for each dose, morning first. Tap one to log it now, tap again to
+/// undo. The calendar button opens the history, where earlier days can be
+/// filled in or changed. Only a record: no advice.
+///
+/// 1.6.0 (owner): only the doses that are due show: a slot's doses from its
+/// show time (morning 6 AM, night 7 PM by default) until they are logged; a
+/// logged dose stays [doseLoggedShowFor] (to see it and undo it), then it
+/// disappears. The medicine day ends at 2:00 AM. With nothing due the row
+/// is not shown at all (the history is in More → Medicines).
+class MedicineRow extends ConsumerStatefulWidget {
   const MedicineRow({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MedicineRow> createState() => _MedicineRowState();
+}
+
+class _MedicineRowState extends ConsumerState<MedicineRow> {
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  /// Rebuilds at [at]: a logged dose leaves, a slot's time comes, the day ends.
+  void _wakeAt(DateTime? at) {
+    _timer?.cancel();
+    _timer = null;
+    if (at == null) return;
+    final d = at.difference(DateTime.now());
+    _timer = Timer(d.isNegative ? Duration.zero : d + const Duration(milliseconds: 50), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final meds = (ref.watch(medicationsProvider).value ?? const <Medication>[]).where((m) => m.active).toList();
     ref.watch(medicationLogTickProvider);
-    final repo = ref.read(servicesProvider).medications;
-    final today = MedicationRepository.dayOf(DateTime.now());
+    ref.watch(sharedSettingsProvider);
+    final services = ref.read(servicesProvider);
+    final repo = services.medications;
+    final now = DateTime.now();
+    final today = MedicationRepository.doseDay(now);
+    final dayDate = MedicationRepository.doseDate(now);
     final taken = repo.day(today);
     if (meds.isEmpty) {
+      _wakeAt(null);
       return Row(children: [
         const Icon(Icons.medication_outlined, size: 18, color: _medColor),
         const SizedBox(width: 8),
@@ -39,6 +86,10 @@ class MedicineRow extends ConsumerWidget {
         TextButton(onPressed: () => _openManage(context), child: const Text('Add')),
       ]);
     }
+    final showFrom = {for (final s in DoseSlot.values) s: doseShowFrom(services.shared, s)};
+    final shown = dosesShownAt(meds, taken, day: today, dayDate: dayDate, now: now, showFrom: showFrom);
+    _wakeAt(nextDoseChange(meds, taken, day: today, dayDate: dayDate, now: now, showFrom: showFrom));
+    if (shown.isEmpty) return const SizedBox.shrink();
     final doses = [
       for (final slot in DoseSlot.values)
         for (final m in meds)
@@ -50,7 +101,7 @@ class MedicineRow extends ConsumerWidget {
       const SizedBox(width: 8),
       Expanded(
         child: Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final (m, slot) in doses)
+          for (final (m, slot) in shown)
             _DoseChip(
               medication: m,
               slot: slot,
@@ -59,7 +110,7 @@ class MedicineRow extends ConsumerWidget {
                 if (taken.containsKey(DoseEntry.entryId(m.id, today, slot))) {
                   repo.unlogDose(m.id, slot, today);
                 } else {
-                  repo.logDose(m.id, slot);
+                  repo.logDose(m.id, slot, day: today);
                 }
               },
             ),
@@ -181,7 +232,8 @@ class _DoseDayEditor extends ConsumerWidget {
     final id = MedicationRepository.dayOf(day);
     final taken = repo.day(id);
     final now = DateTime.now();
-    final isToday = MedicationRepository.dayOf(now) == id;
+    // 1.6.0: the medicine day starts at 2:00 AM.
+    final isToday = MedicationRepository.doseDay(now) == id;
     // Paused medicines only where that day has a dose of them.
     final meds = [for (final m in all) if (m.active || taken.values.any((e) => e.medicationId == m.id)) m];
 
@@ -192,7 +244,9 @@ class _DoseDayEditor extends ConsumerWidget {
         builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: Fmt.use24h), child: child!),
       );
       if (t == null) return;
-      repo.logDose(m.id, slot, at: DateTime(day.year, day.month, day.day, t.hour, t.minute), day: id);
+      // A time before 2:00 AM is the night after (a late night dose).
+      final after = t.hour < MedicationRepository.dayStartHour ? 1 : 0;
+      repo.logDose(m.id, slot, at: DateTime(day.year, day.month, day.day + after, t.hour, t.minute), day: id);
     }
 
     return SafeArea(
@@ -254,7 +308,9 @@ class MedicationHistoryScreen extends ConsumerWidget {
     ref.watch(medicationLogTickProvider);
     final repo = ref.read(servicesProvider).medications;
     final now = DateTime.now();
-    final days = [for (var i = 0; i < 30; i++) DateTime(now.year, now.month, now.day - i)];
+    // 1.6.0: medicine days (they start at 2:00 AM).
+    final today = MedicationRepository.doseDate(now);
+    final days = [for (var i = 0; i < 30; i++) DateTime(today.year, today.month, today.day - i)];
     final from = MedicationRepository.dayOf(days.last);
     final to = MedicationRepository.dayOf(days.first);
     final entries = {for (final e in repo.entries(fromDay: from, toDay: to)) e.id: e};
@@ -400,6 +456,52 @@ class _HistoryMark extends StatelessWidget {
   }
 }
 
+/// When the doses show on the start page (1.6.0, synced): from the time of
+/// each slot until they are logged; the day ends at 2:00 AM.
+class _ShowTimesCard extends ConsumerWidget {
+  const _ShowTimesCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(sharedSettingsProvider);
+    final shared = ref.read(servicesProvider).shared;
+    Future<void> pick(DoseSlot slot) async {
+      final now = doseShowTime(DateTime(2000), doseShowFrom(shared, slot));
+      final t = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: now.hour, minute: now.minute),
+        helpText: '${slot.label} doses show from',
+        builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: Fmt.use24h), child: child!),
+      );
+      if (t == null) return;
+      shared.set(doseShowKey(slot), '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+    }
+
+    return NeonCard(
+      color: _medColor,
+      tint: 0.03,
+      title: 'On the start page',
+      icon: Icons.schedule,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(
+          'A dose shows in "Today" from this time until you log it; a few seconds after logging it goes. '
+          'The medicine day ends at 2:00 AM, so a late night dose still counts for the evening before.',
+          style: Neon.muted(context, size: 12.5),
+        ),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final slot in DoseSlot.values)
+            OutlinedButton.icon(
+              onPressed: () => pick(slot),
+              icon: Icon(slotIcon(slot), size: 16),
+              label: Text('${slot.label} from ${Fmt.clockText(doseShowFrom(shared, slot))}'),
+            ),
+        ]),
+      ]),
+    );
+  }
+}
+
 /// Add, change and remove medicines.
 class MedicationManageScreen extends ConsumerWidget {
   const MedicationManageScreen({super.key});
@@ -427,6 +529,8 @@ class MedicationManageScreen extends ConsumerWidget {
             'The list and the log stay on your devices (and in your encrypted Google sync, if you use it).',
             style: Neon.muted(context),
           ),
+          const SizedBox(height: 12),
+          const _ShowTimesCard(),
           const SizedBox(height: 12),
           if (meds.isEmpty)
             const EmptyState(icon: Icons.medication_outlined, title: 'No medicines yet', message: 'Tap Add to start.')

@@ -334,7 +334,6 @@ class AppServices {
 
   /// The situation the companion's rules look at.
   CompanionContext companionContext(DateTime now) {
-    final today = MedicationRepository.dayOf(now);
     final main = weather.main;
     final health = <ServerHealth>[];
     final drives = <DriveStatus>[];
@@ -359,7 +358,9 @@ class AppServices {
       now: now,
       quiet: shared.quietHours,
       medicines: medications.all(includeInactive: false),
-      dosesToday: medications.day(today).keys.toSet(),
+      // 1.6.0: the medicine day starts at 2:00 AM, so around midnight two
+      // calendar days count.
+      dosesToday: medications.entryIdsAround(now),
       forecast: main?.forecast,
       placeId: main?.place.id,
       placeName: main?.place.name,

@@ -63,16 +63,43 @@ Future<void> _pumpDashboard(WidgetTester tester, Size size, {bool temps = true, 
 
 void main() {
   test('colour modes: full colour has no filter, night mode keeps only red', () {
-    expect(Phosphor.color.filter, isNull);
+    expect(Phosphor.color.filterFor(Brightness.dark), isNull);
+    expect(Phosphor.color.filterFor(Brightness.light), isNull);
     expect(Phosphor.parse('red'), Phosphor.red);
     expect(Phosphor.parse('nonsense'), Phosphor.color);
     for (final p in Phosphor.values.where((p) => p != Phosphor.color)) {
-      expect(p.filter, isNotNull, reason: p.name);
+      expect(p.filterFor(Brightness.dark), isNotNull, reason: p.name);
+      expect(p.filterFor(Brightness.light), isNotNull, reason: p.name);
     }
     final (r, g, b, _) = Phosphor.red.tint!;
     expect(r, 1.0);
     expect(g, lessThan(0.1));
     expect(b, lessThan(0.1));
+  });
+
+  // 1.6.0, owner: "if i apply red, not only the text appear red but also
+  // many area of the contents BG appear light red".
+  test('colour modes colour the text, not the backgrounds', () {
+    const white = Color(0xFFFFFFFF), black = Color(0xFF000000);
+    // Dark theme: pages, cards and bars stay black; text glows in the colour.
+    for (final bg in const [AppColors.bg, Neon.panel, AppColors.surfaceHigh, Color(0xFF181C24)]) {
+      final (r, g, b) = Phosphor.red.apply(bg, Brightness.dark);
+      expect(r + g + b, lessThan(12), reason: 'background ${bg.toARGB32().toRadixString(16)} stays (almost) black');
+    }
+    final (tr, tg, tb) = Phosphor.red.apply(AppColors.text, Brightness.dark);
+    expect(tr, greaterThan(200));
+    expect(tg + tb, lessThan(30));
+    // Light theme: white stays white (1.5.x made it fully red); dark text is
+    // the colour, like ink.
+    for (final p in Phosphor.values.where((p) => p != Phosphor.color)) {
+      expect(p.apply(white, Brightness.light), (255, 255, 255), reason: p.name);
+      expect(p.apply(AppColors.lightBg, Brightness.light).$1, greaterThan(235), reason: p.name);
+    }
+    final (ir, ig, ib) = Phosphor.red.apply(black, Brightness.light);
+    expect(ir, greaterThan(150));
+    expect(ig + ib, lessThan(30));
+    // Full colour is not changed.
+    expect(Phosphor.color.apply(const Color(0xFF336699), Brightness.light), (0x33, 0x66, 0x99));
   });
 
   test('heat colours run green to red', () {

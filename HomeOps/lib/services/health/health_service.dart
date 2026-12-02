@@ -9,6 +9,7 @@ import '../../core/app_log.dart';
 import '../../data/companion_repository.dart';
 import '../../data/medication_repository.dart';
 import '../../data/repositories.dart';
+import 'signing_check.dart';
 
 /// Apple Health's sleep stages (HKCategoryValueSleepAnalysis raw values).
 enum SleepStage {
@@ -127,6 +128,7 @@ class HealthStatus {
     this.available = false,
     this.medications = false,
     this.entitled = 'unknown',
+    this.signing,
     this.skipMedications = false,
     this.on = false,
     this.busy = false,
@@ -143,9 +145,13 @@ class HealthStatus {
   /// The Medications part (iOS 26 or later).
   final bool medications;
 
-  /// 1.5.1: whether the installed copy has the Health permission in its
-  /// provisioning profile: `yes`, `no` or `unknown`.
+  /// Whether the installed copy has the Health permission: `yes`, `no` or
+  /// `unknown`. 1.6.0: from its own signature (what iOS grants), else its
+  /// provisioning profile ([SigningCheck]).
   final String entitled;
+
+  /// 1.6.0: what the signing check found, in words (null before it ran).
+  final String? signing;
 
   /// 1.5.1: medications are left out on this device, because asking for or
   /// reading them closed HomeOps before.
@@ -161,6 +167,7 @@ class HealthStatus {
     bool? available,
     bool? medications,
     String? entitled,
+    String? signing,
     bool? skipMedications,
     bool? on,
     bool? busy,
@@ -173,6 +180,7 @@ class HealthStatus {
         available: available ?? this.available,
         medications: medications ?? this.medications,
         entitled: entitled ?? this.entitled,
+        signing: signing ?? this.signing,
         skipMedications: skipMedications ?? this.skipMedications,
         on: on ?? this.on,
         busy: busy ?? this.busy,
@@ -197,11 +205,14 @@ class HealthService {
     MethodChannel? channel,
     bool? supported,
     DateTime Function()? clock,
+    Future<SigningCheck> Function()? signing,
   })  : _shared = shared,
         _settings = settings,
         _meds = meds,
         _channel = channel ?? const MethodChannel('homeops/health'),
         _clock = clock ?? DateTime.now,
+        // Only an installed iPhone copy has a signature to read.
+        _signing = signing ?? (Platform.isIOS ? SigningCheck.read : _noSigning),
         status = ValueNotifier(HealthStatus(supported: supported ?? Platform.isIOS));
 
   final SharedSettings _shared;
@@ -209,7 +220,10 @@ class HealthService {
   final MedicationRepository _meds;
   final MethodChannel _channel;
   final DateTime Function() _clock;
+  final Future<SigningCheck> Function() _signing;
   final ValueNotifier<HealthStatus> status;
+
+  static Future<SigningCheck> _noSigning() async => const SigningCheck();
 
   /// Local (this device): Apple Health connected here.
   static const onKey = 'health.on';
@@ -285,11 +299,18 @@ class HealthService {
     if (_checked) return status.value.available;
     try {
       final a = await _channel.invokeMapMethod<String, Object?>('available');
-      final entitled = a?['entitled'];
+      final swift = a?['entitled'];
+      // 1.6.0: the app's own signature decides (what iOS grants); the
+      // profile as read by the iPhone side is the fallback.
+      final signing = await _signing();
+      final fromSigning = signing.entitled;
+      final entitled = fromSigning != 'unknown' ? fromSigning : (swift is String && const {'yes', 'no'}.contains(swift) ? swift : 'unknown');
+      if (entitled == 'no') log.w('health', 'This copy is signed without Apple Health: ${signing.describe()}');
       status.value = status.value.copyWith(
         available: a?['health'] == true,
         medications: a?['medications'] == true,
-        entitled: entitled is String && const {'yes', 'no'}.contains(entitled) ? entitled : 'unknown',
+        entitled: entitled,
+        signing: signing.describe(),
       );
       _checked = true;
       return status.value.available;
@@ -327,10 +348,10 @@ class HealthService {
       status.value = status.value.copyWith(busy: false);
       return;
     }
-    if (status.value.entitled == 'no') {
-      status.value = status.value.copyWith(busy: false, error: _plain('entitlement'));
-      return;
-    }
+    // 1.6.0: also without the permission in the signature, Apple Health is
+    // asked: it then answers itself ("missing entitlement", an error, not a
+    // crash), and the owner sees that answer instead of HomeOps' guess.
+    // The step breadcrumbs still guard against a crash.
     try {
       final r = await _step('sleep-permission', () => _channel.invokeMapMethod<String, Object?>('authorize'));
       if (r?['ok'] != true) {
@@ -378,8 +399,8 @@ class HealthService {
   static String _plain(String e) {
     final t = e.toLowerCase();
     if (t.contains('entitlement')) {
-      return 'This copy of HomeOps may not use Apple Health: the tool that installed it did not give it the Health permission. '
-          'Try the "health-test" iPhone file, or use HomeOps\' own medicine log.';
+      return 'Apple Health answered that this copy has no Health permission: when Sideloadly signed HomeOps with your Apple ID, '
+          'the new signature did not include it, although the "-health-test" file asks for it. HomeOps\' own medicine log works without it.';
     }
     if (t.contains('missingplugin') || t.contains('no implementation')) return 'Apple Health is only on the iPhone app.';
     return e;

@@ -421,7 +421,7 @@ class _BluetoothSection extends StatelessWidget {
         Row(children: [
           const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
           const SizedBox(width: 10),
-          Expanded(child: Text('Opening Settings at the top on the Apple TV…', style: Neon.muted(context, size: 12.5))),
+          Expanded(child: Text('Opening Settings and moving to the top on the Apple TV…', style: Neon.muted(context, size: 12.5))),
         ]),
       ]);
     }
@@ -429,15 +429,16 @@ class _BluetoothSection extends StatelessWidget {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         title,
         const SizedBox(height: 6),
+        // 1.6.0 (owner): only two moves before recording; he records the rest.
         Text(
-          'Recording. HomeOps opened Settings and went to the top of its list. With the arrows and OK above, go to '
-          'Remotes and Devices, then Bluetooth, as you would with the Apple remote. Then press Save.',
+          'Recording. HomeOps opened Settings and moved to the top, nothing else. Now do every step yourself with the arrows, '
+          'OK and Back above, as you would with the Apple remote (for example Remotes and Devices, then Bluetooth). Then press Save.',
           style: const TextStyle(fontSize: 13),
         ),
         const SizedBox(height: 4),
-        // 1.5.1: the Apple TV does not say what it shows, so the owner checks.
+        // The Apple TV does not say what it shows, so the owner checks.
         Text(
-          'Not on the first row of the Settings list? Get there with Back and the arrows, then tap Start here.',
+          'Settings opened on another page? Record the Back presses too, or get to where you want to start and tap Start here.',
           style: Neon.muted(context, size: 12),
         ),
         const SizedBox(height: 6),
@@ -458,7 +459,7 @@ class _BluetoothSection extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           'One tap to the Apple TV\'s Bluetooth settings (to reconnect a sound bar). Record the way once: '
-          'HomeOps opens Settings at the top, you go to Bluetooth with this remote, HomeOps remembers the steps.',
+          'HomeOps opens Settings and moves to the top, you do every step with this remote, HomeOps remembers the steps.',
           style: Neon.muted(context, size: 12.5),
         ),
         const SizedBox(height: 8),

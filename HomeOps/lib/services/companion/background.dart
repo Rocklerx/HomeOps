@@ -98,7 +98,7 @@ Future<void> runBackgroundCheck({AppDatabase? db, MessageNotifier? notifier, Sec
         now: at,
         quiet: shared.quietHours,
         medicines: meds.all(includeInactive: false),
-        dosesToday: meds.day(MedicationRepository.dayOf(at)).keys.toSet(),
+        dosesToday: meds.entryIdsAround(at),
         forecast: main?.forecast,
         placeId: main?.place.id,
         placeName: main?.place.name,

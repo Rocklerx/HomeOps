@@ -240,16 +240,23 @@ class HealthPanel extends ConsumerWidget {
                 Text(!s.available
                     ? 'Apple Health is not available here.'
                     : (!s.on ? 'Not connected on this iPhone.' : 'Connected${s.lastRead == null ? '' : ' · read ${Fmt.relative(s.lastRead)}'}${s.medications ? '' : ' · Medications need iOS 26'}')),
-                // 1.5.1: known before Connect is tapped (from the installed
-                // copy's provisioning profile).
-                if (s.available && s.entitled == 'no')
+                // 1.5.1: known before Connect is tapped. 1.6.0: from the
+                // signature iOS runs this copy with (the owner had installed
+                // the -health-test file, and 1.5.1 told him to install it).
+                if (s.available && s.entitled == 'no' && !s.on)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'This copy of HomeOps was installed without the Apple Health permission. To use Apple Health, install the '
-                      '"-health-test" iPhone file with Sideloadly; everything else works with this one.',
+                      'Sideloadly signed this copy without the Apple Health permission, although the "-health-test" file asks for it: '
+                      'with a free Apple ID it may leave it out. You can still try Connect; Apple Health then answers itself. '
+                      'Everything else works without it.',
                       style: theme.textTheme.bodySmall?.copyWith(color: AppColors.warning),
                     ),
+                  ),
+                if (s.available && s.signing != null && s.entitled != 'yes')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Checked on this iPhone: ${s.signing}', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                   ),
                 if (s.on && s.medications && s.skipMedications)
                   Padding(
@@ -259,7 +266,12 @@ class HealthPanel extends ConsumerWidget {
                 if (s.error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(s.error!, style: const TextStyle(color: AppColors.danger))),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (s.available && !s.on) FilledButton.icon(onPressed: s.busy || s.entitled == 'no' ? null : health.connect, icon: const Icon(Icons.link, size: 18), label: const Text('Connect')),
+                  if (s.available && !s.on)
+                    FilledButton.icon(
+                      onPressed: s.busy ? null : health.connect,
+                      icon: const Icon(Icons.link, size: 18),
+                      label: Text(s.entitled == 'no' ? 'Try Connect anyway' : 'Connect'),
+                    ),
                   if (s.on) OutlinedButton.icon(onPressed: s.busy ? null : health.refresh, icon: const Icon(Icons.refresh, size: 18), label: const Text('Read now')),
                   if (s.on && s.medications && !s.skipMedications) TextButton(onPressed: s.busy ? null : () => health.connect(), child: const Text('Choose medicines again')),
                   if (s.medications && s.skipMedications) TextButton(onPressed: s.busy ? null : () => health.retryMedications(), child: const Text('Try medications again')),
