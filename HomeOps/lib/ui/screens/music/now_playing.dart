@@ -230,20 +230,33 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
               child: Theme(
                 data: ThemeData(brightness: Brightness.dark, colorSchemeSeed: Theme.of(context).colorScheme.primary, useMaterial3: true),
+                // Found on the Android emulator (Impeller on OpenGL ES): the
+                // player's background was not drawn and the page behind
+                // showed through. Now a plain black fill, the blur only over
+                // a cover that has loaded, and a plain darkening instead of
+                // a gradient (that GPU cannot run Impeller's gradient shader).
                 child: Stack(fit: StackFit.expand, children: [
+                  const ColoredBox(color: Colors.black),
                   // The cover's colours, blurred, behind everything.
                   if (cover != null)
-                    ImageFiltered(
-                      imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.mirror),
-                      child: Image.network(cover.toString(), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    Image.network(
+                      cover.toString(),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      frameBuilder: (_, child, frame, _) => frame == null ? const SizedBox.shrink() : ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.mirror), child: child),
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
-                  const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0xCC000000)]))),
+                  const ColoredBox(color: Color(0xB3000000)),
                   SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
                       child: Column(children: [
                         Center(
+                          // Its own node: without `container` the label went
+                          // to the whole player (seen on the emulator, where
+                          // "Close the player" covered the screen).
                           child: Semantics(
+                            container: true,
                             button: true,
                             label: 'Close the player',
                             excludeSemantics: true,

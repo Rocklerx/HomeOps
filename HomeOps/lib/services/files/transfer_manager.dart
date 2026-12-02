@@ -280,6 +280,22 @@ class TransferManager {
 
   static final _random = math.Random.secure();
 
+  /// Removes the partial file of a download that did not finish. On Windows
+  /// another program (a virus scanner) can hold a new file for a moment
+  /// (found by the lab tests on 2 Dec): try again for up to 3 s, and never
+  /// let the clean-up turn a cancelled transfer into a failed one.
+  static Future<void> _removePart(File part) async {
+    for (var i = 0; i < 10; i++) {
+      try {
+        if (await part.exists()) await part.delete();
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    log.w('transfer', 'Could not remove the partial file ${part.path}');
+  }
+
   Future<void> _upload(TransferTask t) async {
     final h = await _connections.of(t.server).ensure(interactive: true);
     final sftp = await h.sftp();
@@ -380,7 +396,7 @@ class TransferManager {
     } finally {
       await sink.close();
       await errSub.cancel();
-      if (!ok && await part.exists()) await part.delete();
+      if (!ok) await _removePart(part);
     }
     if (await target.exists()) await target.delete();
     await part.rename(target.path);
@@ -413,7 +429,7 @@ class TransferManager {
     } finally {
       await sink.close();
       await remote.close();
-      if (!ok && await part.exists()) await part.delete();
+      if (!ok) await _removePart(part);
     }
     final len = await part.length();
     if (t.totalBytes != null && len != t.totalBytes) {

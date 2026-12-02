@@ -1,0 +1,20 @@
+At line:1 char:136
++ ... lText($p); $pairs=@(@('cmd /c "scripts\build_windows.bat ,'if (Enough ...
++                                                                ~~
+Unexpected token 'if' in expression or statement.
+At line:1 char:167
++ ... "scripts\build_windows.bat ,'if (EnoughC ''Windows build'') { cmd /c  ...
++                                                                 ~
+Missing closing '}' in statement block or type definition.
+At line:1 char:366
++ ... oid.bat x64test >'),@('cmd /c "scripts\build_android.bat ,'if (Enough ...
++                                                                ~~
+Unexpected token 'if' in expression or statement.
+At line:1 char:395
++ ... c "scripts\build_android.bat ,'if (EnoughC ''release APK'') { cmd /c  ...
++                                                                 ~
+Missing closing '}' in statement block or type definition.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordEx 
+   ception
+    + FullyQualifiedErrorId : UnexpectedToken
+ 

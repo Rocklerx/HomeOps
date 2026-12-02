@@ -635,8 +635,19 @@ void main() {
       });
       tearDown(() async {
         await s.connections.of(server).run('rm -rf -- ${shQuote(root)}', interactive: true);
-        local.deleteSync(recursive: true);
         s.dispose();
+        // Another program (for example a virus scanner looking into the new
+        // .tar.gz) can still hold a file that was just written; seen once on
+        // 2 Dec with the temporary folder on D:. Try again for up to 5 s.
+        for (var i = 0;; i++) {
+          try {
+            local.deleteSync(recursive: true);
+            break;
+          } on FileSystemException {
+            if (i >= 9) rethrow;
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+        }
       });
 
       Future<List<String>> names(String dir) async => (await s.files.list(server, dir)).map((e) => e.name).toList();

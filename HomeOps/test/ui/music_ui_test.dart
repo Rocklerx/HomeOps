@@ -68,6 +68,18 @@ void main() {
     await _settle(tester);
     expect(find.byType(NowPlayingScreen), findsOneWidget);
     final player = find.byType(NowPlayingScreen);
+    // Found on the Android emulator: the page behind showed through the
+    // player. A plain black fill covers it all, and there is no blur layer
+    // while no cover has loaded (this stand-in's cover is not a picture).
+    final fill = find.descendant(of: player, matching: find.byWidgetPredicate((w) => w is ColoredBox && w.color == Colors.black));
+    expect(fill, findsWidgets);
+    expect(tester.getSize(fill.first), tester.getSize(player));
+    expect(find.descendant(of: player, matching: find.byType(ImageFiltered)), findsNothing);
+    // "Close the player" is its own small button for a screen reader (on
+    // the emulator its label covered the whole player).
+    final close = tester.getSemantics(find.bySemanticsLabel('Close the player'));
+    expect(close.rect.width, lessThan(200));
+    expect(close.rect.height, lessThan(100));
     await tester.tap(find.descendant(of: player, matching: find.byTooltip('Next song')));
     await _net(tester);
     expect(audio.calls.last, 'play s3');

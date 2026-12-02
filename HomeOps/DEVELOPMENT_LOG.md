@@ -382,6 +382,28 @@ D: music 13; E: HomeOps Web 14; ideas for 15 in the report).
   `fatal error C1083: Cannot open include file: 'wil/cppwinrt.h'`.
   `windows/CMakeLists.txt` adds the WIL include folder to the plugin and
   takes the `.targets` entry out of its link list.
+- **Lab test clean-up and cancelled downloads.** In the second chain
+  (temporary files moved to D: because C: was nearly full) the SFTP
+  group's tear-down could not delete its temporary folder:
+  `PathAccessException ... being used by another process` right after the
+  folder download test wrote a `.tar.gz` there. The app had closed the file
+  (the test had read it back); another program still held it. The
+  tear-down now closes the services first and tries again for up to 5 s.
+  In the next run the same thing hit the app itself: a cancelled download
+  could not delete its `.part` file at once, and the failed deletion turned
+  "cancelled" into "failed". The `.part` clean-up now tries again for up
+  to 3 s and never changes the outcome (a warning in the log if the file
+  stays).
+- **Full music player on the Android emulator.** Impeller on OpenGL ES:
+  the player's background was not drawn and the album page showed
+  through. That GPU cannot link Impeller's gradient shader ("Fragment
+  shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)",
+  then "Attempted to add an invalid command to the render pass"), and the
+  blur layer stood over a cover that had not loaded. The player now has a
+  plain black fill, the blur only over a cover that has loaded, and a plain
+  darkening instead of a gradient; checked again on the emulator (S19).
+  Its "Close the player" label also covered the whole player for a screen
+  reader; it is its own small button now. Widget test for both.
 
 ## 8. Builds
 

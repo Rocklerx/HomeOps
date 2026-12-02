@@ -20,6 +20,57 @@ skipped, 1.3.1: 295 of 297 with 2 skipped, 1.3.0: 290 of 291 with 1
 skipped, 1.2.1: 211 of 211, 1.2.0: 205 of 205, 1.1.0: 173 of 173, 1.0.1:
 137 of 137, 1.0.0: 125 of 125 passed.
 
+New in 1.6.0 (the owner's list of 1-2 December):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Apple Health check from the installed copy: the executable's own signature with and without Apple Health (an unsigned build has none); the embedded profile with and without it, also inside bytes that are not UTF-8; Apple Health set to false, or only named outside the entitlements, is not a permission; the signature decides, the profile is the fallback; the words for the panel | `test/services/signing_check_test.dart` | 7 | no |
+| Apple Health: a signature with the permission is "yes" whatever the profile said; without it, Connect still asks Apple Health and shows its answer | `test/services/health_test.dart` | 2 new, 1 replaced | no |
+| Apple TV remote against the stand-in Home Assistant: before recording only Settings and Up x12 (no Back, no second launch); the Bluetooth button wakes it, opens Settings, moves to the top, then exactly the recorded way | `test/services/home_test.dart` | 2 new, 2 replaced | no |
+| Medicine day: it starts at 2:00 AM; a dose logged after midnight counts for the evening before; doses shown from 06:00 and 19:00 (his own show times, synced); a logged dose stays 4 s; the next change of the row; the night reminder stays open after midnight and ends at 2:00 AM | `test/data/medicine_day_test.dart` | 9 | no |
+| Layout: his order, with sections he never placed added at the end and none twice; 2 to 5 tabs; page parts in his order, new parts after, hidden parts left out; saved and read back (synced), broken text is the standard order | `test/data/layout_prefs_test.dart` | 5 | no |
+| Settings -> Layout: the arrows change the order and it is saved; opening the tasks shows them first on the Calendar page, in groups | `test/ui/tasks_layout_ui_test.dart` | 2 | no |
+| Users: without users HomeOps is the admin's, as before; the admin's sign-in (the password is never stored); switching to the guest takes the admin's access away until the password; log out asks "Who is using HomeOps?" with no permissions meanwhile; a removed user's device never falls back to the admin; users and pictures synced; users off again with the password | `test/services/users_test.dart` | 7 | no |
+| Users on screen: the guest sees the start page, Home and Servers only, the admin all of it; log out, the guest with one tap, the admin with the password; Good morning and the night clock show a guest no Google, medicine or reminder data; the tab bar in the owner's order; the user menu | `test/ui/users_ui_test.dart` | 6 | no |
+| Music against a stand-in Navidrome (`test/support/fake_subsonic.dart`, which checks the token): a token on every request, never the password; addresses as typed; the library (albums, songs, artists, playlists, search, favourites); plain messages for a wrong password, a broken server and a page that is not Navidrome; the password only in secure storage; an album with next, previous, repeat all and one; shuffle; Up Next; hearts; played reports; the queue after a restart; the speakers, a song on the Apple TV through the stand-in Home Assistant, and an Echo by Bluetooth | `test/services/music_test.dart` | 14 | no |
+| Music on screen: sign in, an album, a song plays, the mini player and the full player; a guest without Music has no Music page and no mini player, and the music stops | `test/ui/music_ui_test.dart` | 2 | no |
+| HomeOps Web: off by default, on it listens on 127.0.0.1 only; without Tailscale identity 401, an unknown login 403, nothing of HomeOps sent; the admin's login sees everything, changes only from the page itself; a guest's login only the guest's permissions; music through HomeOps (the browser never gets the music server's sign-in) | `test/services/web_access_test.dart` | 5 | no |
+| HomeOps Web panel: on Windows the switch (off by default) and the port; on a phone how it works and who may use it | `test/ui/web_access_panel_test.dart` | 2 | no |
+| Colour modes colour the text, not the backgrounds | `test/ui/neon_test.dart` | 1 | no |
+| Glass pixels (Impeller): the softening hugs each icon and label and leaves out the selected tab | `test/ui/glass_refraction_test.dart` | 1 | no |
+| Found on the emulator: the message bar closes by itself (5 s, 10 s when important); on a phone, More -> Medicines shows the history and closes the More page; the full player covers the page behind it (a black fill, no blur layer without a cover) and "Close the player" is its own small button | `test/ui/message_bar_test.dart`, `test/ui/app_widgets_test.dart`, `test/ui/music_ui_test.dart` | 2 + 1 + (updated) | no |
+
+What the 1.6.0 runs found (all fixed before the release build):
+
+- **the message bar at the bottom never closed**: in this Flutter version
+  a bar with a button ("Open") stays until it is closed unless it says
+  otherwise; it covered the bottom of the screen (on the emulator also the
+  Apple TV's Remote button). It now closes after 5 s (10 s when
+  important), and so does the Files "downloaded" bar;
+- on a phone, **More -> Medicines** from Overview opened the history below
+  the More page, so nothing seemed to happen; a page opened from the More
+  page now closes it;
+- the Windows build stopped at `wil/cppwinrt.h` (the music plugin brings
+  its headers through a Visual Studio file that the Ninja build cannot
+  read); `windows/CMakeLists.txt` adds them;
+- by the tests while building: a second watch on a speaker survived and
+  took the speaker's stop for the end of a song; a song that was starting
+  when HomeOps closed set a closed notifier; on phones the HomeOps Web
+  panel made its port field only when the panel closed, which Flutter
+  does not allow;
+- the lab tests on Windows: another program can hold a file that was just
+  written for a moment ("being used by another process"). The tests'
+  clean-up of their temporary folder now tries again for up to 5 s, and in
+  the app a cancelled download whose `.part` file could not be deleted at
+  once was reported as failed; its clean-up now tries again for up to 3 s
+  and keeps the outcome "cancelled";
+- on the Android emulator (Impeller on OpenGL ES) **the full music player
+  showed the page behind it**: that GPU cannot run Impeller's gradient
+  shader, and the blur layer stood over a cover that had not loaded. The
+  player now has a plain black fill, the blur only over a loaded cover and
+  a plain darkening; its "Close the player" label no longer covers the
+  whole player for a screen reader.
+
 New in 1.5.1 (the owner's findings with 1.5.0 on 1 December):
 
 | Suite | File | Tests | Needs the lab |
@@ -480,6 +531,18 @@ development PC with real OpenSSH 9.6, systemd and Docker 29
   "-health-test" IPA keeps its Health permission after Sideloadly are
   untested. Only the Dart side of Apple Health is tested, with a stand-in
   for the iPhone side.
+- 1.6.0: the Apple Health check reads real code-signature and profile
+  bytes in the tests (binary-wrapped samples), but not an IPA signed by
+  Sideloadly on an iPhone: what the owner's copy really carries is what
+  its "Checked on this iPhone: ..." line will show. The Apple TV recording
+  (Settings and Up x12 only) ran against the stand-in Home Assistant, not
+  the real Apple TV. The music ran against a stand-in Navidrome (the
+  Subsonic API with a real token check, a real 6-second WAV tone played on
+  the emulator) and a stand-in Home Assistant, not the owner's Navidrome;
+  the Apple TV playing a song through Home Assistant (AirPlay) and an Echo
+  connecting by Bluetooth were not tried. HomeOps Web was tested on
+  127.0.0.1 with the `Tailscale-User-Login` header set by the tests, not
+  through a real Tailscale Serve.
 - 1.5.1: the Apple TV fixes ran against the stand-in Home Assistant set to
   report nothing, like the owner's Apple TV (unit tests and emulator S17),
   not against the real one. Open on the real Apple TV: whether Settings
