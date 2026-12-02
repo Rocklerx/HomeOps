@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/app_settings.dart';
 import '../data/layout_prefs.dart';
 import '../data/medication_repository.dart';
+import '../data/users.dart';
+import '../services/users/user_service.dart';
 import '../models/activity.dart';
 import '../models/server.dart';
 import '../services/app_services.dart';
@@ -62,6 +64,21 @@ final layoutProvider = Provider<LayoutPrefs>((ref) {
 
 /// Saves [layout] (all devices get it with the sync).
 void saveLayout(WidgetRef ref, LayoutPrefs layout) => ref.read(servicesProvider).shared.set(LayoutPrefs.key, layout.encode());
+
+final _userTicks = StreamProvider<int>((ref) => ref.watch(servicesProvider).users.ticks);
+
+/// The users and who uses this device now (1.6.0).
+final usersProvider = Provider<UsersState>((ref) {
+  ref.watch(sharedSettingsProvider);
+  ref.watch(_userTicks);
+  return ref.watch(servicesProvider).users.read();
+});
+
+/// The user on this device now (without users set up: the admin).
+final currentUserProvider = Provider<AppUser>((ref) => ref.watch(usersProvider).current);
+
+/// Whether the user on this device may [p] (rebuilds when that changes).
+bool canDo(WidgetRef ref, Perm p) => ref.watch(currentUserProvider).can(p);
 
 /// Devices picked for the Home page (synced).
 final homeDevicesProvider = StreamProvider<List<HomeDevice>>((ref) => _watchTable(ref, 'home_devices', (s) => s.homeRepo.devices()));

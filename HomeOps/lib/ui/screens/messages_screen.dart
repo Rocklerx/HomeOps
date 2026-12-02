@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/users.dart' show Perm;
 import '../../services/companion/companion_engine.dart' show CompanionEngine;
 import '../../services/companion/companion_models.dart';
 import '../../services/companion/notifier.dart';
@@ -71,6 +72,8 @@ class MessagesBell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final companion = ref.watch(servicesProvider).companion;
+    // 1.6.0: a user without messages sees no bell.
+    if (!canDo(ref, Perm.messages)) return const SizedBox.shrink();
     return ValueListenableBuilder<List<AppMessage>>(
       valueListenable: companion.open,
       builder: (context, open, _) {

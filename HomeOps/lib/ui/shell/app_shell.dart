@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_info.dart';
+import '../../data/users.dart';
 import '../../models/connection.dart';
 import '../../services/companion/companion_models.dart';
 import '../../services/companion/notifier.dart' show NoteActions;
@@ -26,6 +27,7 @@ import '../screens/servers_screen.dart';
 import '../screens/services_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/terminal_screen.dart';
+import '../screens/users_screen.dart' show WhoIsUsing;
 import '../screens/weather_screen.dart';
 import '../theme.dart';
 
@@ -61,6 +63,24 @@ enum AppSection {
   /// arrow to it (1.5.0).
   static const hidden = {weather, messages, calendar};
 }
+
+/// Whether [me] may open the section [s] (1.6.0). The start page is
+/// everyone's; what it shows depends on the user too.
+bool sectionAllowed(AppSection s, AppUser me) => switch (s) {
+      AppSection.overview => true,
+      AppSection.home => const [Perm.scenes, Perm.devices, Perm.groups, Perm.echo, Perm.appleTv, Perm.homeSettings].any(me.can),
+      AppSection.servers => me.can(Perm.serversSee),
+      AppSection.files => me.can(Perm.files),
+      AppSection.terminal => me.can(Perm.terminal),
+      AppSection.docker => me.can(Perm.docker),
+      AppSection.services => me.can(Perm.services),
+      AppSection.monitoring => me.can(Perm.monitoring),
+      AppSection.activity => me.can(Perm.activity),
+      AppSection.settings => me.can(Perm.settings),
+      AppSection.weather => me.can(Perm.weather),
+      AppSection.messages => me.can(Perm.messages),
+      AppSection.calendar => me.can(Perm.google),
+    };
 
 /// Navigation API for screens (switch sections, open a server, full screen).
 class ShellController {
@@ -173,6 +193,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   }
 
   void _select(AppSection s) {
+    // 1.6.0: never a section this user may not see.
+    if (!sectionAllowed(s, ref.read(currentUserProvider))) s = AppSection.overview;
     // Messages about what is on screen do not ring (rain on Weather, ...).
     ref.read(servicesProvider).companion.visibleSection = s.name;
     setState(() {
@@ -189,6 +211,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
   void _openServer(String id, ServerTab tab) {
     _select(AppSection.servers);
+    // 1.6.0: a user who may only see the servers does not go into one.
+    if (!ref.read(currentUserProvider).can(Perm.serversOpen)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = _navKeys[AppSection.servers]?.currentState;
       if (nav == null) return;
@@ -250,16 +274,40 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     await SystemNavigator.pop();
   }
 
+  /// The user the pages were built for (1.6.0).
+  String? _userId;
+
   @override
   Widget build(BuildContext context) {
+    // 1.6.0: users. Nobody chosen on this device: "Who is using HomeOps?".
+    final users = ref.watch(usersProvider);
+    if (users.choosing) {
+      _userId = null;
+      return const WhoIsUsing();
+    }
+    final me = users.current;
+    if (me.id != _userId) {
+      // Another user: start again on the start page; nothing of the one
+      // before stays built.
+      _userId = me.id;
+      _section = AppSection.overview;
+      _from = AppSection.overview;
+      _moreOpen = false;
+      _built
+        ..clear()
+        ..add(AppSection.overview);
+    }
+    if (!sectionAllowed(_section, me)) _section = AppSection.overview;
     final width = MediaQuery.sizeOf(context).width;
     final mobile = width < 700;
     final content = IndexedStack(
       index: AppSection.values.indexOf(_section),
       children: [
         // Hidden sections keep their state but do not animate (the start
-        // page's clock, charts): saves battery.
-        for (final s in AppSection.values) _built.contains(s) ? TickerMode(enabled: s == _section, child: _sectionNavigator(s)) : const SizedBox.shrink(),
+        // page's clock, charts): saves battery. A section the user may not
+        // see is never built.
+        for (final s in AppSection.values)
+          _built.contains(s) && sectionAllowed(s, me) ? TickerMode(enabled: s == _section, child: _sectionNavigator(s)) : const SizedBox.shrink(),
       ],
     );
 
@@ -277,10 +325,18 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             if (full) return Scaffold(body: SafeArea(child: content));
             // A hidden page keeps the tab / item it was opened from lit.
             final shown = AppSection.hidden.contains(_section) ? _from : _section;
-            // 1.6.0: the owner's order (Settings → Layout), on all devices.
+            // 1.6.0: the owner's order (Settings → Layout), on all devices;
+            // only what this user may see.
             final layout = ref.watch(layoutProvider);
-            final listed = [for (final n in layout.listed([for (final s in AppSection.navOrder) s.name])) AppSection.values.byName(n)];
+            final listed = [
+              for (final n in layout.listed([for (final s in AppSection.navOrder) s.name]))
+                if (sectionAllowed(AppSection.values.byName(n), me)) AppSection.values.byName(n),
+            ];
             final primary = [for (final n in layout.tabs([for (final s in listed) s.name])) AppSection.values.byName(n)];
+            final moreItems = [for (final s in listed) if (!primary.contains(s)) s];
+            final medicines = me.can(Perm.medicines);
+            // No "More" for a user with nothing more to see.
+            final showMore = moreItems.isNotEmpty || medicines;
             if (mobile) {
               final inMore = !primary.contains(shown);
               final more = primary.length;
@@ -296,11 +352,11 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                       if (_moreOpen)
                         Positioned.fill(
                           child: _MorePage(
-                            items: [for (final s in listed) if (!primary.contains(s)) s],
+                            items: moreItems,
                             onSelect: _select,
                             // 1.6.0: the medicine history (the row in
                             // "Today" now hides when nothing is due).
-                            onMedicines: () => unawaited(_push(const MedicationHistoryScreen(), AppSection.overview)),
+                            onMedicines: medicines ? () => unawaited(_push(const MedicationHistoryScreen(), AppSection.overview)) : null,
                           ),
                         ),
                     ],
@@ -317,7 +373,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                   },
                   items: [
                     for (final s in primary) GlassTabItem(icon: s.icon, selectedIcon: s.selectedIcon, label: s.label),
-                    const GlassTabItem(icon: Icons.apps_outlined, selectedIcon: Icons.apps, label: 'More'),
+                    if (showMore) const GlassTabItem(icon: Icons.apps_outlined, selectedIcon: Icons.apps, label: 'More'),
                   ],
                 ),
               );
@@ -575,7 +631,9 @@ class _MorePage extends StatelessWidget {
   /// The sections that are not in the tab bar, in the owner's order.
   final List<AppSection> items;
   final ValueChanged<AppSection> onSelect;
-  final VoidCallback onMedicines;
+
+  /// Null: the user may not see the medicine log.
+  final VoidCallback? onMedicines;
 
   @override
   Widget build(BuildContext context) {
@@ -612,17 +670,18 @@ class _MorePage extends StatelessWidget {
                           ],
                         ),
                       ),
-                    GlassTile(
-                      onTap: onMedicines,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.medication_outlined, size: 28, color: AppColors.primary),
-                          const SizedBox(height: 8),
-                          Text('Medicines', style: theme.textTheme.labelLarge),
-                        ],
+                    if (onMedicines != null)
+                      GlassTile(
+                        onTap: onMedicines,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.medication_outlined, size: 28, color: AppColors.primary),
+                            const SizedBox(height: 8),
+                            Text('Medicines', style: theme.textTheme.labelLarge),
+                          ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ],

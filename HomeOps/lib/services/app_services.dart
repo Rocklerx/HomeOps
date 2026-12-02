@@ -48,8 +48,10 @@ import 'monitoring/monitor_service.dart';
 import 'storage/drive_service.dart';
 import 'sync/google_auth.dart';
 import 'sync/sync_engine.dart';
+import '../data/users.dart' show Perm;
 import 'sync/sync_service.dart';
 import 'systemd/systemd_service.dart';
+import 'users/user_service.dart';
 import 'terminal/terminal_manager.dart';
 import 'weather/weather.dart';
 import 'weather/weather_service.dart';
@@ -82,6 +84,7 @@ class AppServices {
     Fmt.use24h = settings.value.use24h;
     weather = WeatherService(db: db, repo: weatherRepo, client: weatherClient);
     shared = SharedSettings(db);
+    users = UserService(shared: shared, local: settingsRepo);
     homeRepo = HomeRepository(db, shared);
     home = HomeService(
       db: db,
@@ -240,6 +243,11 @@ class AppServices {
     services.companion.notifier = notifier;
     services.companion.start();
     unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
+    // 1.6.0: another user on this device: notifications on or off.
+    services.users.ticks.listen((_) {
+      unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
+      unawaited(services.companion.run());
+    });
     return services;
   }
 
@@ -310,6 +318,9 @@ class AppServices {
   final WeatherRepository weatherRepo;
   late final WeatherService weather;
   late final SharedSettings shared;
+
+  /// 1.6.0: who uses HomeOps on this device, and what they may do.
+  late final UserService users;
   late final CompanionRepository companionRepo;
   late final CompanionService companion;
   late final HomeRepository homeRepo;
@@ -317,8 +328,11 @@ class AppServices {
   late final SceneRunner scenes;
 
   /// Whether this device shows message notifications ([AppSettings.notifyHere]:
-  /// automatic = phones yes, tablets and computers no).
+  /// automatic = phones yes, tablets and computers no). 1.6.0: never while
+  /// a user who may not see messages uses it (the owner's medicines and
+  /// calendar stay his).
   bool get ringsHere {
+    if (!users.can(Perm.messages)) return false;
     switch (settings.value.notifyHere) {
       case 'on':
         return true;
@@ -528,6 +542,7 @@ class AppServices {
     systemd.dispose();
     backups.dispose();
     home.dispose();
+    users.dispose();
     db.close();
   }
 }

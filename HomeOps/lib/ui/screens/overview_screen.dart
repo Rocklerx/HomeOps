@@ -19,10 +19,12 @@ import '../widgets/common.dart';
 import '../widgets/fleet_summary.dart';
 import '../widgets/page.dart';
 import '../widgets/wol_dialogs.dart';
+import '../../data/users.dart' show Perm;
 import 'add_server_screen.dart';
 import 'discovery_screen.dart';
 import 'medication_screen.dart';
 import 'today_card.dart';
+import 'users_screen.dart' show UserMenuButton;
 
 /// The start page's parts that can be arranged (1.6.0), in their default
 /// order, with their names for Settings → Layout.
@@ -46,6 +48,8 @@ class OverviewScreen extends ConsumerWidget {
     ref.watch(liveTickProvider);
     final services = ref.watch(servicesProvider);
     final settings = ref.watch(settingsProvider);
+    // 1.6.0: what this user may see.
+    final me = ref.watch(currentUserProvider);
 
     Future<void> refreshAll() async {
       for (final s in services.servers.all()) {
@@ -58,14 +62,14 @@ class OverviewScreen extends ConsumerWidget {
       scrollUnderBar: true,
       title: 'Overview',
       subtitle: 'Homelab at a glance',
+      // 1.6.0 (owner: "at the area of add server i should see round user
+      // profile dp"): the user's picture with its menu (switch user, users,
+      // add server, arrange pages, settings, log out). Add server is also
+      // on the Servers page.
       actions: [
-        IconButton(tooltip: 'Refresh all', icon: const Icon(Icons.refresh), onPressed: refreshAll),
+        if (me.can(Perm.serverStatus)) IconButton(tooltip: 'Refresh all', icon: const Icon(Icons.refresh), onPressed: refreshAll),
         const SizedBox(width: 4),
-        FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AddServerScreen())),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add server'),
-        ),
+        const UserMenuButton(),
       ],
       body: serversAsync.when(
         loading: () => const LoadingState(),
@@ -75,12 +79,13 @@ class OverviewScreen extends ConsumerWidget {
             return ListView(
               padding: pagePadding(context),
               children: [
-                const _Welcome(),
+                // 1.6.0: adding servers only for users who may manage them.
+                if (me.can(Perm.serversManage)) const _Welcome(),
                 if (settings.todayCard) ...[
                   const SizedBox(height: 16),
                   Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: const TodayCard())),
                 ],
-                if (settings.medicationCard && !settings.todayCard) ...[
+                if (settings.medicationCard && !settings.todayCard && me.can(Perm.medicines)) ...[
                   const SizedBox(height: 16),
                   Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: const MedicationCard())),
                 ],
@@ -114,16 +119,17 @@ class OverviewScreen extends ConsumerWidget {
           // scrolling. Without "Today" the log keeps a small card.
           final top = <Widget>[
             if (settings.todayCard) ...[const TodayCard(), const SizedBox(height: 12)],
-            if (settings.medicationCard && !settings.todayCard) ...[const MedicationCard(), const SizedBox(height: 12)],
+            if (settings.medicationCard && !settings.todayCard && me.can(Perm.medicines)) ...[const MedicationCard(), const SizedBox(height: 12)],
           ];
           // 1.6.0: the parts in the owner's order (Settings → Layout); on
           // wide screens Today and the alerts stay in the side column.
+          // Each part only for a user who may see it (1.6.0).
           final parts = <String, List<Widget>>{
             'today': top,
-            'attention': [if (attention != null) ...[attention, const SizedBox(height: 12)]],
-            'servers': [serversCard, const SizedBox(height: 12)],
-            'actions': [actions, const SizedBox(height: 16)],
-            'apps': [apps],
+            'attention': [if (attention != null && me.can(Perm.attention)) ...[attention, const SizedBox(height: 12)]],
+            'servers': [if (me.can(Perm.serverStatus)) ...[serversCard, const SizedBox(height: 12)]],
+            'actions': [if (me.can(Perm.shortcuts)) ...[actions, const SizedBox(height: 16)]],
+            'apps': [if (me.can(Perm.appsSee)) apps],
           };
           final order = ref.watch(layoutProvider).visible('overview', overviewParts.keys.toList());
           const side = {'today', 'attention'};
@@ -132,14 +138,18 @@ class OverviewScreen extends ConsumerWidget {
 
           // Phones: the status line floats in glass above the tab bar, so the
           // list needs room for it at the end.
+          // 1.6.0: the status line only for users who may see the server
+          // status; alerts and containers only with those permissions.
+          final showStatus = me.can(Perm.serverStatus);
           final glassBar = GlassBarScope.present(context);
           final padding = pagePadding(context);
-          final statusOk = alerts.isEmpty && offline.isEmpty;
+          final seeAlerts = me.can(Perm.attention);
+          final statusOk = (alerts.isEmpty || !seeAlerts) && offline.isEmpty;
           final statusText = [
             '${servers.length} server${servers.length == 1 ? '' : 's'}',
             '${online.length} online',
-            if (f.containers > 0) '${f.running} containers running',
-            alerts.isEmpty ? 'no alerts' : '${alerts.length} alert${alerts.length == 1 ? '' : 's'}',
+            if (f.containers > 0 && me.can(Perm.serversOpen)) '${f.running} containers running',
+            if (seeAlerts) alerts.isEmpty ? 'no alerts' : '${alerts.length} alert${alerts.length == 1 ? '' : 's'}',
           ].join(' · ');
           final statusTime = f.newest == null ? null : Fmt.time(f.newest);
           final list = RefreshIndicator(
@@ -149,9 +159,10 @@ class OverviewScreen extends ConsumerWidget {
                     }
                   },
                   child: ListView(
-                    padding: glassBar ? padding.copyWith(bottom: padding.bottom + 44) : padding,
+                    padding: glassBar && showStatus ? padding.copyWith(bottom: padding.bottom + 44) : padding,
                     children: [
-                      _PendingHostKeys(servers: servers),
+                      // Accepting a server's key is managing servers (1.6.0).
+                      if (me.can(Perm.serversManage)) _PendingHostKeys(servers: servers),
                       if (wide)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,6 +180,7 @@ class OverviewScreen extends ConsumerWidget {
                     ],
                   ),
                 );
+          if (!showStatus) return list;
           if (!glassBar) {
             return Column(
               children: [
@@ -289,14 +301,19 @@ class _QuickActions extends ConsumerWidget {
     }
 
     final shell = ShellController.of(context);
+    // 1.6.0: only the buttons this user may use.
+    final me = ref.watch(currentUserProvider);
     final buttons = [
-      for (final s in offline.where((s) => s.wolMac != null))
-        action(Icons.power_settings_new, 'Wake ${s.name}', Neon.load, () => showWakeDialog(context, s), tooltip: 'Send Wake-on-LAN to ${s.name}'),
-      action(Icons.terminal, 'Terminal', Neon.cyan, () => shell.select(AppSection.terminal)),
-      action(Icons.folder_outlined, 'Files', Neon.network, () => shell.select(AppSection.files)),
-      action(Icons.view_in_ar_outlined, 'Containers', Neon.memory, () => shell.select(AppSection.docker)),
-      action(Icons.radar, 'Discover', Neon.disk, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiscoveryScreen()))),
+      if (me.can(Perm.serversOpen))
+        for (final s in offline.where((s) => s.wolMac != null))
+          action(Icons.power_settings_new, 'Wake ${s.name}', Neon.load, () => showWakeDialog(context, s), tooltip: 'Send Wake-on-LAN to ${s.name}'),
+      if (me.can(Perm.terminal)) action(Icons.terminal, 'Terminal', Neon.cyan, () => shell.select(AppSection.terminal)),
+      if (me.can(Perm.files)) action(Icons.folder_outlined, 'Files', Neon.network, () => shell.select(AppSection.files)),
+      if (me.can(Perm.docker)) action(Icons.view_in_ar_outlined, 'Containers', Neon.memory, () => shell.select(AppSection.docker)),
+      if (me.can(Perm.serversManage))
+        action(Icons.radar, 'Discover', Neon.disk, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiscoveryScreen()))),
     ];
+    if (buttons.isEmpty) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(children: [
@@ -343,6 +360,7 @@ class _AppLauncher extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final canOpen = canDo(ref, Perm.appsOpen);
     final all = _collect(ref);
     if (all.isEmpty) return const SizedBox.shrink();
     final hidden = settings.launcherHidden.toSet();
@@ -433,8 +451,11 @@ class _AppLauncher extends ConsumerWidget {
                               title: title(a.container.name),
                               subtitle: a.url.hasPort ? '${a.url.host}:${a.url.port}' : a.url.host,
                               tooltip: '${a.url}',
-                              onTap: () => open(a),
-                              onMenu: (pos) => menu(a, pos),
+                              // 1.6.0: a user may see the apps without
+                              // opening them ("apps they can see but cannot
+                              // open").
+                              onTap: canOpen ? () => open(a) : () => showSnack(context, 'Ask ${ref.read(usersProvider).admin.name} to allow opening web apps.'),
+                              onMenu: canOpen ? (pos) => menu(a, pos) : (_) {},
                             ),
                         ],
                       ),

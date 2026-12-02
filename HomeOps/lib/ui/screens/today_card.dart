@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/users.dart' show Perm;
 import '../../services/companion/companion_engine.dart' show GreetingLine;
 import '../../services/companion/companion_models.dart';
 import '../../services/home/home_models.dart';
@@ -43,9 +44,13 @@ class TodayCard extends ConsumerWidget {
     // 1.5.1 (owner): the friendly messages (Good morning, Have a nice day,
     // Remember to eat dinner, Good night) are the greeting itself, not
     // notifications; with no such message now, "Good afternoon" and the like.
+    // 1.6.0: what this user may see. The greeting's line can name medicines
+    // and events, so a user without messages gets the plain greeting.
+    final me = ref.watch(currentUserProvider);
     final greeting = ValueListenableBuilder<GreetingLine?>(
       valueListenable: services.companion.greeting,
-      builder: (context, g, _) {
+      builder: (context, given, _) {
+        final g = me.can(Perm.messages) ? given : null;
         final title = g?.title ?? greetingFor(now.hour);
         final body = g?.body ?? '';
         final details = body.isEmpty
@@ -69,11 +74,13 @@ class TodayCard extends ConsumerWidget {
     );
     // With the clock and calendar (1.4.0) the date is in the calendar, so the
     // card is hardly taller than before.
-    final header = clock
+    final header = clock && me.can(Perm.clock)
         ? Row(children: [
             AnalogClockFace(onTap: () => openNightClock(context)),
             const SizedBox(width: 8),
-            CalendarTile(date: now, onTap: () => openCalendar(context)),
+            // The date for everyone allowed the clock; the calendar behind it
+            // (Google) only for those allowed Google.
+            CalendarTile(date: now, onTap: me.can(Perm.google) ? () => openCalendar(context) : () {}),
             const SizedBox(width: 12),
             Expanded(child: greeting),
           ])
@@ -95,6 +102,7 @@ class TodayCard extends ConsumerWidget {
             children: [
               header,
               const SizedBox(height: 8),
+              if (me.can(Perm.weather))
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: shell == null ? null : () => shell.select(AppSection.weather),
@@ -133,6 +141,7 @@ class TodayCard extends ConsumerWidget {
                         ),
                 ),
               ),
+              if (me.can(Perm.messages))
               ValueListenableBuilder<List<AppMessage>>(
                 valueListenable: services.companion.open,
                 builder: (context, open, _) {
@@ -165,9 +174,9 @@ class TodayCard extends ConsumerWidget {
                   );
                 },
               ),
-              if (medicines) const Padding(padding: EdgeInsets.only(top: 6), child: MedicineRow()),
+              if (medicines && me.can(Perm.medicines)) const Padding(padding: EdgeInsets.only(top: 6), child: MedicineRow()),
               // 1.5.0: last night from Apple Health (when the iPhone records it).
-              const SleepRow(),
+              if (me.can(Perm.medicines)) const SleepRow(),
               const _TodayExtras(),
             ],
           ),
@@ -185,14 +194,18 @@ class _TodayExtras extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final services = ref.watch(servicesProvider);
     ref.watch(googleCacheTickProvider);
-    final hasScenes = (ref.watch(scenesProvider).value ?? const []).any((s) => s.enabled);
+    // 1.6.0: Google's events and tasks never for a user without Google;
+    // scenes and the Apple TV only when allowed.
+    final me = ref.watch(currentUserProvider);
+    final hasScenes = me.can(Perm.scenesOverview) && (ref.watch(scenesProvider).value ?? const []).any((s) => s.enabled);
     final g = services.google;
+    final google = me.can(Perm.google);
     final now = DateTime.now();
-    final next = g.nextEvent();
+    final next = google ? g.nextEvent() : null;
     final dayEnd = DateTime(now.year, now.month, now.day + 1);
-    final due = g.openTasks().where((t) => t.due != null && t.due!.isBefore(dayEnd)).length;
+    final due = google ? g.openTasks().where((t) => t.due != null && t.due!.isBefore(dayEnd)).length : 0;
     final parts = [
-      if (g.calendarConnected)
+      if (g.calendarConnected && google)
         next == null
             ? 'No upcoming events'
             : 'Next: ${next.start.day == now.day ? Fmt.clock(next.start) : Fmt.dateClock('EEE', next.start)} ${next.title}',
@@ -202,7 +215,7 @@ class _TodayExtras extends ConsumerWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([home.status, home.tick]),
       builder: (context, _) {
-        final tv = home.status.value.connected ? home.visibleDevices(kind: DeviceKind.appletv).firstOrNull : null;
+        final tv = home.status.value.connected && me.can(Perm.appleTvOverview) ? home.visibleDevices(kind: DeviceKind.appletv).firstOrNull : null;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (parts.isNotEmpty)
             InkWell(

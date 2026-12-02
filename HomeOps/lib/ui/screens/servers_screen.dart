@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/formatters.dart';
+import '../../data/users.dart' show Perm;
 import '../../models/connection.dart';
 import '../../models/server.dart';
 import '../../state/providers.dart';
@@ -32,6 +33,8 @@ class _ServersScreenState extends ConsumerState<ServersScreen> {
   @override
   Widget build(BuildContext context) {
     final serversAsync = ref.watch(serversProvider);
+    // 1.6.0: "server page they can see but cannot ingress into anything".
+    final manage = canDo(ref, Perm.serversManage);
     return PageScaffold(
       scrollUnderBar: true,
       title: 'Servers',
@@ -42,23 +45,28 @@ class _ServersScreenState extends ConsumerState<ServersScreen> {
           icon: Icon(_list ? Icons.speed : Icons.view_list_outlined),
           onPressed: () => setState(() => _list = !_list),
         ),
-        IconButton(
-          tooltip: 'Discover hosts',
-          icon: const Icon(Icons.radar),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiscoveryScreen())),
-        ),
-        const SizedBox(width: 4),
-        FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AddServerScreen())),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add'),
-        ),
+        if (manage) ...[
+          IconButton(
+            tooltip: 'Discover hosts',
+            icon: const Icon(Icons.radar),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiscoveryScreen())),
+          ),
+          const SizedBox(width: 4),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AddServerScreen())),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add'),
+          ),
+        ],
       ],
       body: serversAsync.when(
         loading: () => const LoadingState(),
         error: (e, _) => ErrorState(message: '$e'),
         data: (servers) {
           if (servers.isEmpty) {
+            if (!manage) {
+              return const EmptyState(icon: Icons.dns_outlined, title: 'No servers yet', message: 'No servers have been added.');
+            }
             return EmptyState(
               icon: Icons.dns_outlined,
               title: 'No servers yet',
@@ -100,7 +108,10 @@ class _ServersScreenState extends ConsumerState<ServersScreen> {
               children: [
                 FleetMetersCard(servers: servers),
                 const SizedBox(height: 16),
-                ResponsiveGrid(minItemWidth: 300, children: [for (final s in servers) ServerCard(server: s, trailing: ServerActionsMenu(server: s))]),
+                ResponsiveGrid(
+                  minItemWidth: 300,
+                  children: [for (final s in servers) ServerCard(server: s, trailing: canDo(ref, Perm.serversOpen) ? ServerActionsMenu(server: s) : null)],
+                ),
               ],
             ),
           );
@@ -185,8 +196,10 @@ class ServerRow extends ConsumerWidget {
                   ),
                 ),
               );
+        // 1.6.0: a user who may only see the servers does not go into one.
+        final open = canDo(ref, Perm.serversOpen);
         return AppCard(
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ServerDetailScreen(serverId: server.id))),
+          onTap: open ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ServerDetailScreen(serverId: server.id))) : null,
           child: wide
               ? Row(
                   children: [
@@ -194,12 +207,12 @@ class ServerRow extends ConsumerWidget {
                     const SizedBox(width: 20),
                     metrics,
                     const SizedBox(width: 8),
-                    ServerActionsMenu(server: server),
+                    if (open) ServerActionsMenu(server: server),
                   ],
                 )
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Expanded(child: details), ServerActionsMenu(server: server)],
+                  children: [Expanded(child: details), if (open) ServerActionsMenu(server: server)],
                 ),
         );
       },

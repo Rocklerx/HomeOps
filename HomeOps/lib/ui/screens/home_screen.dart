@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/users.dart' show Perm;
 import '../../services/home/ha_client.dart';
 import '../../services/home/home_models.dart';
 import '../../services/home/home_service.dart';
@@ -42,7 +43,11 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final services = ref.watch(servicesProvider);
-    final order = ref.watch(layoutProvider).visible('home', homeParts.keys.toList());
+    // 1.6.0: the owner's order, and only the parts this user may see.
+    final me = ref.watch(currentUserProvider);
+    const partPerm = {'scenes': Perm.scenes, 'devices': Perm.devices, 'groups': Perm.groups, 'echo': Perm.echo, 'appletv': Perm.appleTv};
+    final order = [for (final id in ref.watch(layoutProvider).visible('home', homeParts.keys.toList())) if (me.can(partPerm[id]!)) id];
+    final settingsAllowed = me.can(Perm.homeSettings);
     final home = services.home;
     final devices = (ref.watch(homeDevicesProvider).value ?? home.repo.devices()).where((d) => !d.hidden).toList();
     final groups = ref.watch(homeGroupsProvider).value ?? const <HomeGroup>[];
@@ -59,11 +64,12 @@ class HomeScreen extends ConsumerWidget {
           title: 'Home',
           subtitle: st.label,
           actions: [
-            IconButton(
-              tooltip: 'Home settings',
-              icon: const Icon(Icons.tune),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HomeSettingsScreen())),
-            ),
+            if (settingsAllowed)
+              IconButton(
+                tooltip: 'Home settings',
+                icon: const Icon(Icons.tune),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HomeSettingsScreen())),
+              ),
           ],
           body: ListView(
             padding: pagePadding(context),

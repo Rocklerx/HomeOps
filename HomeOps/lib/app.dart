@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/app_info.dart';
 import 'data/app_settings.dart';
+import 'data/users.dart' show Perm;
 import 'models/host_key.dart';
 import 'services/app_services.dart';
 import 'services/companion/companion_models.dart';
@@ -39,8 +40,10 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
   void initState() {
     super.initState();
     final services = _services = ref.read(servicesProvider);
-    // A new message while HomeOps is in front is shown at the bottom.
+    // A new message while HomeOps is in front is shown at the bottom (1.6.0:
+    // only to a user who may see messages).
     _fresh = services.companion.fresh.listen((m) {
+      if (!services.users.can(Perm.messages)) return;
       rootMessengerKey.currentState?.showSnackBar(SnackBar(
         content: Text(m.body.isEmpty ? m.title : '${m.title} · ${m.body}', maxLines: 2, overflow: TextOverflow.ellipsis),
         duration: Duration(seconds: m.important ? 10 : 5),

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/users.dart' show Perm;
 import '../../services/companion/companion_engine.dart';
 import '../../services/weather/weather.dart';
 import '../../state/providers.dart';
@@ -53,12 +54,16 @@ class _NightClockScreenState extends ConsumerState<NightClockScreen> {
   @override
   Widget build(BuildContext context) {
     final services = ref.watch(servicesProvider);
+    // 1.6.0: the weather and the first reminder (medicines, calendar, tasks)
+    // only for a user who may see them.
+    final me = ref.watch(currentUserProvider);
     final now = DateTime.now();
     final tomorrow = DateTime(now.year, now.month, now.day + (now.hour < 5 ? 0 : 1));
-    final f = services.weather.main?.forecast;
+    final f = me.can(Perm.weather) ? services.weather.main?.forecast : null;
     final day = f?.daily.where((d) => d.date.year == tomorrow.year && d.date.month == tomorrow.month && d.date.day == tomorrow.day).firstOrNull;
-    final rules = services.companionRepo.rules();
-    final first = CompanionEngine.plan(rules, services.companionContext(now), tomorrow, DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 23, 59)).firstOrNull;
+    final first = !me.can(Perm.messages)
+        ? null
+        : CompanionEngine.plan(services.companionRepo.rules(), services.companionContext(now), tomorrow, DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 23, 59)).firstOrNull;
     // A small drift every minute against burn-in.
     final shift = Offset(((now.minute % 5) - 2) * 6.0, ((now.minute % 3) - 1) * 6.0);
     final small = TextStyle(color: _red.withValues(alpha: 0.5), fontSize: 16, fontFeatures: const [FontFeature.tabularFigures()]);
