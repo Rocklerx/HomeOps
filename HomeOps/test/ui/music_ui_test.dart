@@ -1,0 +1,142 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homeops/app.dart';
+import 'package:homeops/data/layout_prefs.dart';
+import 'package:homeops/services/app_services.dart';
+import 'package:homeops/services/music/audio_out.dart';
+import 'package:homeops/state/providers.dart';
+import 'package:homeops/ui/neon/glass.dart';
+import 'package:homeops/ui/screens/music/now_playing.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_subsonic.dart';
+
+Future<void> _settle(WidgetTester tester, {int frames = 8}) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Lets the stand-in server answer (its futures run outside the fake time).
+Future<void> _net(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+  await _settle(tester);
+}
+
+Finder _tab(String l) => find.descendant(of: find.byType(GlassTabBar), matching: find.text(l));
+
+/// 1.6.0 (owner): "a Apple music style music player with full conrols".
+void main() {
+  testWidgets('Music: sign in, an album, a song plays; the mini player and the full player', (tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1.0;
+    final sub = FakeSubsonic();
+    final audio = SilentAudioOut();
+    final s = AppServices.forTesting(musicClient: sub.client, audioOut: () => audio);
+    // Music in the tab bar for this test (it is first in More by default).
+    s.shared.set(LayoutPrefs.key, const LayoutPrefs(nav: ['overview', 'music', 'home', 'servers'], tabCount: 4).encode());
+    await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
+    await _settle(tester);
+
+    await tester.tap(_tab('Music'));
+    await _settle(tester);
+    expect(find.text('Navidrome'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Server address'), '192.0.2.10:4533');
+    await tester.enterText(find.widgetWithText(TextField, 'User name'), 'tester');
+    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'test-pass');
+    await tester.tap(find.widgetWithText(FilledButton, 'Connect'));
+    await _net(tester);
+    await _net(tester);
+    expect(find.text('Navidrome'), findsNothing, reason: 'signed in: the library');
+    expect(find.text('Recently added'), findsOneWidget);
+    expect(find.text('Album One'), findsWidgets);
+
+    // An album and its songs.
+    await tester.tap(find.bySemanticsLabel('Album One, Artist A').first);
+    await _net(tester);
+    expect(find.text('First Song'), findsOneWidget);
+    expect(find.text('Third Song'), findsOneWidget);
+    await tester.tap(find.text('Second Song'));
+    await _net(tester);
+    expect(audio.calls, contains('play s2'));
+    final mini = find.byType(MiniPlayer);
+    expect(mini, findsOneWidget);
+    expect(find.descendant(of: mini, matching: find.text('Second Song')), findsOneWidget);
+
+    // The full player.
+    await tester.tap(find.bySemanticsLabel(RegExp('^Now playing: Second Song')));
+    await _settle(tester);
+    expect(find.byType(NowPlayingScreen), findsOneWidget);
+    final player = find.byType(NowPlayingScreen);
+    await tester.tap(find.descendant(of: player, matching: find.byTooltip('Next song')));
+    await _net(tester);
+    expect(audio.calls.last, 'play s3');
+    expect(find.descendant(of: player, matching: find.text('Third Song')), findsOneWidget);
+    await tester.tap(find.descendant(of: player, matching: find.byTooltip('Pause')));
+    await _settle(tester);
+    expect(audio.calls.last, 'pause');
+    expect(find.descendant(of: player, matching: find.byTooltip('Play')), findsOneWidget);
+    await tester.tap(find.descendant(of: player, matching: find.byTooltip('Repeat is off')));
+    await _settle(tester);
+    expect(find.descendant(of: player, matching: find.byTooltip('Repeat all')), findsOneWidget);
+    // Up Next: nothing after the last song.
+    await tester.tap(find.descendant(of: player, matching: find.byTooltip('Up Next')));
+    await _settle(tester);
+    expect(find.text('Nothing after this song.'), findsOneWidget);
+    await tester.tap(find.descendant(of: player, matching: find.byTooltip('Hide Up Next')));
+    await _settle(tester);
+    // The speakers (Home Assistant not connected: only this device).
+    await tester.tap(find.descendant(of: player, matching: find.text('This device')));
+    await _settle(tester);
+    expect(find.text('Play on'), findsOneWidget);
+    expect(find.textContaining('Speakers come from Home Assistant'), findsOneWidget);
+    await tester.tapAt(const Offset(200, 40));
+    await _settle(tester);
+    expect(find.text('Play on'), findsNothing, reason: 'the speaker list closed');
+    // Swipe down closes the player.
+    await tester.drag(find.descendant(of: player, matching: find.text('Third Song')), const Offset(0, 300));
+    await _settle(tester);
+    expect(find.byType(NowPlayingScreen), findsNothing);
+    expect(find.byType(MiniPlayer), findsOneWidget, reason: 'the song stays in the mini player');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    s.dispose();
+    tester.view.reset();
+  });
+
+  testWidgets('a guest without Music: no Music page, no mini player, the music stops', (tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1.0;
+    final sub = FakeSubsonic();
+    final audio = SilentAudioOut();
+    final s = AppServices.forTesting(musicClient: sub.client, audioOut: () => audio);
+    late String guestId;
+    await tester.runAsync(() async {
+      await s.users.setAdmin(name: 'Owner', username: 'owner', password: 'secret-pass');
+      final g = s.users.newUser('Guest');
+      s.users.saveUser(g);
+      guestId = g.id;
+      await s.music.connect('192.0.2.10:4533', 'tester', 'test-pass');
+      await s.music.playSongs((await s.music.client!.album('al-1')).songs);
+    });
+    await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
+    await _settle(tester);
+    expect(find.byType(MiniPlayer), findsOneWidget, reason: 'the admin sees the song now');
+    await tester.tap(_tab('More'));
+    await _settle(tester);
+    expect(find.text('Music'), findsWidgets);
+    s.users.switchTo(guestId);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await _settle(tester);
+    expect(find.byType(MiniPlayer), findsNothing);
+    expect(s.music.player.value.playing, isFalse);
+    expect(audio.calls.last, 'stop');
+    expect(find.text('Music'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    s.dispose();
+    tester.view.reset();
+  });
+}

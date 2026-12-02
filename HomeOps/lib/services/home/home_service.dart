@@ -615,6 +615,58 @@ class HomeService {
         confirmed: 'Volume ${(v * 100).round()} % (confirmed)');
   }
 
+  /// 1.6.0 music: plays the song at [url] on the speaker [entityId]
+  /// (media_player.play_media, type music; an Apple TV gets it from Home
+  /// Assistant over AirPlay, so Home Assistant must reach the music
+  /// server). Confirmed when the speaker reports that it plays this link,
+  /// or a new title.
+  Future<OpResult> playUrl(String entityId, Uri url, {String? title}) {
+    final before = _entities[entityId];
+    final wasPlaying = before?.playing ?? false;
+    final titleBefore = before?.mediaTitle;
+    final link = url.toString();
+    return _op(
+      entityId,
+      title == null ? 'Starting the song…' : 'Starting $title…',
+      call: (c) => c.callService('media_player', 'play_media', entityId: entityId, data: {'media_content_type': 'music', 'media_content_id': link}),
+      done: (e) => e.playing && (!wasPlaying || e.attributes['media_content_id'] == link || e.mediaTitle != titleBefore),
+      confirmed: 'Playing (the speaker confirmed)',
+      notConfirmed: 'Sent; the speaker did not report that it plays',
+    );
+  }
+
+  /// Jumps to [seconds] in what the speaker plays.
+  Future<OpResult> seekTo(String entityId, double seconds) => _op(
+        entityId,
+        'Jumping…',
+        call: (c) => c.callService('media_player', 'media_seek', entityId: entityId, data: {'seek_position': double.parse(seconds.toStringAsFixed(1))}),
+        done: (e) => e.mediaPosition != null && (e.mediaPosition! - seconds).abs() < 3,
+        confirmed: 'Jumped (confirmed)',
+        notConfirmed: 'Sent; the speaker did not report the new place',
+      );
+
+  /// Stops what the speaker plays.
+  Future<OpResult> stopMedia(String entityId) => _op(
+        entityId,
+        'Stopping…',
+        already: (e) => !e.playing && !e.paused,
+        call: (c) => c.callService('media_player', 'media_stop', entityId: entityId),
+        done: (e) => !e.playing,
+        confirmed: 'Stopped (confirmed)',
+        alreadyText: 'Not playing',
+      );
+
+  /// Picks the input or Bluetooth device [source] of a media player (1.6.0:
+  /// an Echo connects to this phone by Bluetooth).
+  Future<OpResult> selectSource(String entityId, String source) => _op(
+        entityId,
+        'Connecting $source…',
+        call: (c) => c.callService('media_player', 'select_source', entityId: entityId, data: {'source': source}),
+        done: (e) => e.source?.toLowerCase() == source.toLowerCase(),
+        confirmed: '$source (confirmed)',
+        notConfirmed: 'Sent; the device did not report $source',
+      );
+
   /// Whether [x] names [app] as its app.
   static bool _reportsApp(HaEntity x, String app) => [x.appName, x.source].any((n) => n != null && n.toLowerCase() == app.toLowerCase());
 

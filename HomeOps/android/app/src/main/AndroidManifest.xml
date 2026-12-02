@@ -18,12 +18,19 @@
          used (reminders may come a few minutes late in deep sleep). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Music (1.6.0): the song keeps playing with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- usesCleartextTraffic (1.6.0): the music player streams from the
+         owner's own music server, which home servers usually offer over
+         plain http on the home network or Tailscale. HomeOps' own
+         connections (SSH, Home Assistant, Google) are not affected. -->
     <application
         android:label="HomeOps"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"

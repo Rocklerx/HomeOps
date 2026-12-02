@@ -23,7 +23,8 @@ class LayoutPrefs {
   static const key = 'layout';
 
   /// Section names (AppSection.name) in the default order: the 1.5.0 one.
-  static const defaultNav = ['overview', 'home', 'servers', 'files', 'terminal', 'monitoring', 'docker', 'activity', 'services', 'settings'];
+  /// 1.6.0: with Music after Files.
+  static const defaultNav = ['overview', 'home', 'servers', 'files', 'music', 'terminal', 'monitoring', 'docker', 'activity', 'services', 'settings'];
   static const defaultTabCount = 4;
   static const minTabs = 2;
   static const maxTabs = 5;

@@ -45,6 +45,8 @@ import 'home/scene_runner.dart';
 import 'media/media_service.dart';
 import 'monitoring/disk_meters.dart';
 import 'monitoring/monitor_service.dart';
+import 'music/audio_out.dart';
+import 'music/music_service.dart';
 import 'storage/drive_service.dart';
 import 'sync/google_auth.dart';
 import 'sync/sync_engine.dart';
@@ -67,6 +69,8 @@ class AppServices {
     OpenMeteoClient? weatherClient,
     http.Client? googleClient,
     HaConnector? haConnector,
+    http.Client? musicClient,
+    AudioOut Function()? audioOut,
   })  : servers = ServerRepository(db),
         weatherRepo = WeatherRepository(db),
         keys = KeyRepository(db),
@@ -198,7 +202,32 @@ class AppServices {
     );
     google = GoogleDataService(db: db, settings: settingsRepo, auth: googleAuth, client: googleClient);
     health = HealthService(shared: shared, settings: settingsRepo, meds: medications);
+    music = MusicService(
+      shared: shared,
+      local: settingsRepo,
+      secrets: secrets,
+      home: home,
+      audio: audioOut,
+      httpClient: musicClient,
+      onSecretChanged: () => unawaited(sync.secretChanged()),
+      // Android: HomeOps keeps running while music plays (notification).
+      onPlaying: (t) => unawaited(t == null ? media.launcher.release('music') : media.launcher.hold('music', headline: 'HomeOps is playing music', text: t)),
+    );
+    // "Stop" in that notification pauses the music too.
+    final stopStreams = media.launcher.onStopRequested;
+    media.launcher.onStopRequested = () {
+      stopStreams?.call();
+      unawaited(music.pause());
+    };
+    // A server or password from another device (sync).
+    _musicChanges = db.changes.where((t) => t == 'shared_settings' || t == 'secrets').listen((_) => unawaited(music.reload()));
+    // A user who may not use the music: it stops.
+    users.ticks.listen((_) {
+      if (!users.can(Perm.music)) unawaited(music.stop());
+    });
   }
+
+  StreamSubscription<String>? _musicChanges;
 
   /// Google sign-in client of this build (null: sync not available).
   final GoogleOAuthConfig? googleConfig;
@@ -243,6 +272,7 @@ class AppServices {
     services.companion.notifier = notifier;
     services.companion.start();
     unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
+    unawaited(services.music.start());
     // 1.6.0: another user on this device: notifications on or off.
     services.users.ticks.listen((_) {
       unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
@@ -260,6 +290,8 @@ class AppServices {
     OpenMeteoClient? weatherClient,
     http.Client? googleClient,
     HaConnector? haConnector,
+    http.Client? musicClient,
+    AudioOut Function()? audioOut,
   }) =>
       AppServices._(
         db: AppDatabase.inMemory(),
@@ -269,6 +301,9 @@ class AppServices {
         weatherClient: weatherClient,
         googleClient: googleClient,
         haConnector: haConnector,
+        musicClient: musicClient,
+        // Tests never play sound.
+        audioOut: audioOut ?? SilentAudioOut.new,
       );
 
   final AppDatabase db;
@@ -321,6 +356,9 @@ class AppServices {
 
   /// 1.6.0: who uses HomeOps on this device, and what they may do.
   late final UserService users;
+
+  /// 1.6.0: the music server (Navidrome) and the player.
+  late final MusicService music;
   late final CompanionRepository companionRepo;
   late final CompanionService companion;
   late final HomeRepository homeRepo;
@@ -541,6 +579,8 @@ class AppServices {
     docker.dispose();
     systemd.dispose();
     backups.dispose();
+    unawaited(_musicChanges?.cancel());
+    music.dispose();
     home.dispose();
     users.dispose();
     db.close();

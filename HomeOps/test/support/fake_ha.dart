@@ -224,7 +224,20 @@ class FakeHomeAssistant {
           tvFront = app;
           tvScreensaver = false;
           if (!_silent(app)) put(entity, 'idle', {'app_id': app, 'app_name': app == 'com.apple.TVSettings' ? 'Settings' : app});
+        } else if (data['media_content_type'] == 'music') {
+          // 1.6.0: a speaker plays a song link (like an Apple TV over AirPlay).
+          put(entity, 'playing', {
+            'media_content_id': data['media_content_id'],
+            'media_content_type': 'music',
+            'media_title': 'Stream',
+            'media_position': 0,
+            'media_position_updated_at': DateTime.now().toUtc().toIso8601String(),
+          });
         }
+      case 'media_stop':
+        put(entity, 'idle', {'media_content_id': null, 'media_title': null});
+      case 'media_seek':
+        put(entity, cur['state']! as String, {'media_position': data['seek_position'], 'media_position_updated_at': DateTime.now().toUtc().toIso8601String()});
       case 'volume_up' || 'volume_down':
         final v = (cur['attributes'] as Map?)?['volume_level'];
         if (v is num) put(entity, cur['state']! as String, {'volume_level': (v + (service == 'volume_up' ? 0.05 : -0.05)).clamp(0.0, 1.0)});

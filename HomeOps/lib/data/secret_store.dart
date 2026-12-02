@@ -69,4 +69,7 @@ abstract final class SecretKeys {
 
   /// Long-lived access token of the Home Assistant user "homeops".
   static const String homeAssistantToken = 'ha.token';
+
+  /// 1.6.0: the password of the music server (Navidrome).
+  static const String musicPassword = 'music.password';
 }

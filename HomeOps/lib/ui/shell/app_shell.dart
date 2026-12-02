@@ -20,6 +20,8 @@ import '../screens/home_screen.dart';
 import '../screens/medication_screen.dart' show MedicationHistoryScreen;
 import '../screens/messages_screen.dart';
 import '../screens/monitoring_screen.dart';
+import '../screens/music/music_screen.dart';
+import '../screens/music/now_playing.dart' show MiniPlayer;
 import '../screens/overview_screen.dart';
 import '../screens/scene_sheet.dart' show runScene;
 import '../screens/server_detail_screen.dart';
@@ -41,6 +43,7 @@ enum AppSection {
   docker('Docker', Icons.view_in_ar_outlined, Icons.view_in_ar),
   terminal('Terminal', Icons.terminal_outlined, Icons.terminal),
   files('Files', Icons.folder_outlined, Icons.folder),
+  music('Music', Icons.library_music_outlined, Icons.library_music),
   monitoring('Monitoring', Icons.monitor_heart_outlined, Icons.monitor_heart),
   activity('Activity', Icons.history_outlined, Icons.history),
   settings('Settings', Icons.settings_outlined, Icons.settings),
@@ -54,7 +57,9 @@ enum AppSection {
   /// The sidebar and the "More" page, in the owner's order (1.5.0): Services
   /// comes after Activity. Weather (from "Today"), Messages (from the bell)
   /// and Calendar (from the calendar in "Today") are not listed.
-  static const navOrder = [overview, home, servers, files, terminal, monitoring, docker, activity, services, settings];
+  /// 1.6.0: Music after Files (first in More on a phone; Settings → Layout
+  /// moves it).
+  static const navOrder = [overview, home, servers, files, music, terminal, monitoring, docker, activity, services, settings];
 
   /// Phone tab bar (then "More"): Overview · Home · Servers · Files.
   static const mobilePrimary = [overview, home, servers, files];
@@ -71,6 +76,7 @@ bool sectionAllowed(AppSection s, AppUser me) => switch (s) {
       AppSection.home => const [Perm.scenes, Perm.devices, Perm.groups, Perm.echo, Perm.appleTv, Perm.homeSettings].any(me.can),
       AppSection.servers => me.can(Perm.serversSee),
       AppSection.files => me.can(Perm.files),
+      AppSection.music => me.can(Perm.music),
       AppSection.terminal => me.can(Perm.terminal),
       AppSection.docker => me.can(Perm.docker),
       AppSection.services => me.can(Perm.services),
@@ -237,6 +243,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         AppSection.docker => const DockerScreen(),
         AppSection.terminal => const TerminalScreen(),
         AppSection.files => const FilesScreen(),
+        AppSection.music => const MusicScreen(),
         AppSection.monitoring => const MonitoringScreen(),
         AppSection.activity => const ActivityScreen(),
         AppSection.settings => const SettingsScreen(),
@@ -337,6 +344,9 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             final medicines = me.can(Perm.medicines);
             // No "More" for a user with nothing more to see.
             final showMore = moreItems.isNotEmpty || medicines;
+            // 1.6.0 music: the song now floats above the tab bar (phones)
+            // or at the bottom of the page; the pages leave room for it.
+            final music = ref.read(servicesProvider).music;
             if (mobile) {
               final inMore = !primary.contains(shown);
               final more = primary.length;
@@ -346,20 +356,35 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
               return Scaffold(
                 extendBody: true,
                 body: GlassBarScope(
-                  child: Stack(
-                    children: [
-                      content,
-                      if (_moreOpen)
-                        Positioned.fill(
-                          child: _MorePage(
-                            items: moreItems,
-                            onSelect: _select,
-                            // 1.6.0: the medicine history (the row in
-                            // "Today" now hides when nothing is due).
-                            onMedicines: medicines ? () => unawaited(_push(const MedicationHistoryScreen(), AppSection.overview)) : null,
-                          ),
-                        ),
-                    ],
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: music.hasSong,
+                    builder: (context, hasSong, _) {
+                      final mini = hasSong && me.can(Perm.music);
+                      return Stack(
+                        children: [
+                          // Always wrapped (only the room changes), so the
+                          // pages keep their state when a song starts.
+                          _withRoomBelow(context, content, mini ? MiniPlayer.height + 8 : 0),
+                          if (_moreOpen)
+                            Positioned.fill(
+                              child: _MorePage(
+                                items: moreItems,
+                                onSelect: _select,
+                                // 1.6.0: the medicine history (the row in
+                                // "Today" now hides when nothing is due).
+                                onMedicines: medicines ? () => unawaited(_push(const MedicationHistoryScreen(), AppSection.overview)) : null,
+                              ),
+                            ),
+                          if (mini && !_moreOpen)
+                            Positioned(
+                              left: 10,
+                              right: 10,
+                              bottom: MediaQuery.paddingOf(context).bottom + 6,
+                              child: const MiniPlayer(),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
                 bottomNavigationBar: GlassTabBar(
@@ -384,26 +409,45 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             // sidebar sits on the plain page background, like the phone's
             // tab bar over the page (the coloured light behind it is gone).
             return Scaffold(
-              body: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Row(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: music.hasSong,
+                builder: (context, hasSong, _) {
+                  final mini = hasSong && me.can(Perm.music);
+                  return Stack(
+                    fit: StackFit.expand,
                     children: [
-                      _Sidebar(
-                        sections: listed,
-                        expanded: expanded,
-                        canExpand: width >= 1100,
-                        selected: shown,
-                        onSelect: _select,
-                        onToggle: () => setState(() => _railExpanded = !_railExpanded),
+                      Row(
+                        children: [
+                          _Sidebar(
+                            sections: listed,
+                            expanded: expanded,
+                            canExpand: width >= 1100,
+                            selected: shown,
+                            onSelect: _select,
+                            onToggle: () => setState(() => _railExpanded = !_railExpanded),
+                          ),
+                          // Its own screen-reader container: the pages' route
+                          // barriers block what was drawn before them in the same
+                          // container, which hid the whole sidebar.
+                          Expanded(
+                            child: Semantics(
+                              container: true,
+                              explicitChildNodes: true,
+                              child: _withRoomBelow(context, content, mini ? MiniPlayer.height + 16 : 0),
+                            ),
+                          ),
+                        ],
                       ),
-                      // Its own screen-reader container: the pages' route
-                      // barriers block what was drawn before them in the same
-                      // container, which hid the whole sidebar.
-                      Expanded(child: Semantics(container: true, explicitChildNodes: true, child: content)),
+                      if (mini)
+                        Positioned(
+                          right: 20,
+                          bottom: MediaQuery.paddingOf(context).bottom + 12,
+                          width: 460,
+                          child: const MiniPlayer(),
+                        ),
                     ],
-                  ),
-                ],
+                  );
+                },
               ),
             );
           },
@@ -411,6 +455,13 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       ),
     );
   }
+}
+
+/// [child] with [extra] more room at the bottom (the pages' padding comes
+/// from MediaQuery's bottom padding; 1.6.0: the mini player).
+Widget _withRoomBelow(BuildContext context, Widget child, double extra) {
+  final mq = MediaQuery.of(context);
+  return MediaQuery(data: mq.copyWith(padding: mq.padding.copyWith(bottom: mq.padding.bottom + extra)), child: child);
 }
 
 class _Sidebar extends ConsumerWidget {

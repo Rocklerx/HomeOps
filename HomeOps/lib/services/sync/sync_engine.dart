@@ -512,13 +512,15 @@ class _SecretKind extends _Kind {
 
   /// Only these secrets travel; never the sync key or the Google sign-in
   /// token. The Home Assistant token (ha.token) travels so every device
-  /// can show the Home page after setting it up once.
-  static final _allowed = RegExp(r'^(server\.[A-Za-z0-9-]{1,64}\.(password|sudo)|sshkey\.[A-Za-z0-9-]{1,64}\.(pem|passphrase)|ha\.token)$');
+  /// can show the Home page after setting it up once; so does the music
+  /// server's password (1.6.0, music.password).
+  static final _allowed = RegExp(r'^(server\.[A-Za-z0-9-]{1,64}\.(password|sudo)|sshkey\.[A-Za-z0-9-]{1,64}\.(pem|passphrase)|ha\.token|music\.password)$');
 
   @override
   Future<Map<String, Map<String, Object?>>> collect() async {
     final keys = <String>[
       SecretKeys.homeAssistantToken,
+      SecretKeys.musicPassword,
       for (final r in db.db.select('SELECT id FROM servers')) ...[
         SecretKeys.serverPassword(r['id'] as String),
         SecretKeys.serverSudoPassword(r['id'] as String),
@@ -542,12 +544,15 @@ class _SecretKind extends _Kind {
     final v = data['v'];
     if (!_allowed.hasMatch(id) || v is! String || v.isEmpty) throw const FormatException('rejected secret');
     await e._secrets.write(id, v);
+    // 1.6.0: lets the music player (and others) read the new one.
+    e._touched.add('secrets');
   }
 
   @override
   Future<void> remove(String id) async {
     if (!_allowed.hasMatch(id)) return;
     await e._secrets.delete(id);
+    e._touched.add('secrets');
   }
 }
 
