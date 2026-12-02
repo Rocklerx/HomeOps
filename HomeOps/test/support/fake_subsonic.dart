@@ -24,6 +24,11 @@ class FakeSubsonic {
   /// Answers 500 to everything (a broken server).
   bool broken = false;
 
+  /// What "stream" sends (the emulator check: a real WAV file the Android
+  /// player can play); default a few bytes no player plays.
+  List<int>? audio;
+  String audioType = 'audio/flac';
+
   static Map<String, Object?> song(String id, String title, {String album = 'Album One', String albumId = 'al-1', int track = 1, int duration = 200}) => {
         'id': id,
         'title': title,
@@ -118,8 +123,10 @@ class FakeSubsonic {
         if (q['submission'] == 'true') played.add(q['id']!);
         return _json(ok({}));
       case 'stream':
-        // A few bytes of "audio" (the players in tests never play it).
-        return http.Response.bytes(List.filled(64, 0), 200, headers: {'content-type': 'audio/flac'});
+        // A few bytes of "audio" (the players in tests never play it), or
+        // [audio].
+        final bytes = audio ?? List.filled(64, 0);
+        return http.Response.bytes(bytes, 200, headers: {'content-type': audioType, 'content-length': '${bytes.length}'});
       case 'getCoverArt':
         return http.Response.bytes(const [0x89, 0x50, 0x4e, 0x47], 200, headers: {'content-type': 'image/png'});
     }

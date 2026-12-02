@@ -20,6 +20,7 @@ import 'google_data_panel.dart';
 import 'home_settings_screen.dart';
 import 'sleep_screen.dart' show HealthPanel;
 import 'sync_panel.dart';
+import 'web_access_panel.dart';
 
 Color _phosphorSwatch(Phosphor p) => switch (p) {
       Phosphor.color => Neon.cyan,
@@ -168,6 +169,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       const Padding(padding: EdgeInsets.only(bottom: 16), child: SyncPanel()),
       const Padding(padding: EdgeInsets.only(bottom: 16), child: GoogleDataPanel()),
       const Padding(padding: EdgeInsets.only(bottom: 16), child: HealthPanel()),
+      // 1.6.0: HomeOps Web (the admin sets it up).
+      if (ref.watch(currentUserProvider).admin) const Padding(padding: EdgeInsets.only(bottom: 16), child: WebAccessPanel()),
       section('Home Assistant', Icons.home_outlined, [
         ValueListenableBuilder(
           valueListenable: ref.read(servicesProvider).home.status,

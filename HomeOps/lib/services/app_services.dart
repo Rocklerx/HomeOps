@@ -47,6 +47,7 @@ import 'monitoring/disk_meters.dart';
 import 'monitoring/monitor_service.dart';
 import 'music/audio_out.dart';
 import 'music/music_service.dart';
+import 'web/web_access.dart';
 import 'storage/drive_service.dart';
 import 'sync/google_auth.dart';
 import 'sync/sync_engine.dart';
@@ -71,6 +72,8 @@ class AppServices {
     HaConnector? haConnector,
     http.Client? musicClient,
     AudioOut Function()? audioOut,
+    Future<String> Function(String asset)? webAssets,
+    int? webBindPort,
   })  : servers = ServerRepository(db),
         weatherRepo = WeatherRepository(db),
         keys = KeyRepository(db),
@@ -219,6 +222,7 @@ class AppServices {
       stopStreams?.call();
       unawaited(music.pause());
     };
+    web = WebAccessService(this, loadAsset: webAssets, httpClient: musicClient, bindPort: webBindPort);
     // A server or password from another device (sync).
     _musicChanges = db.changes.where((t) => t == 'shared_settings' || t == 'secrets').listen((_) => unawaited(music.reload()));
     // A user who may not use the music: it stops.
@@ -273,6 +277,8 @@ class AppServices {
     services.companion.start();
     unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
     unawaited(services.music.start());
+    // HomeOps Web needs Tailscale Serve, which phones do not have.
+    if (Platform.isWindows) unawaited(services.web.start());
     // 1.6.0: another user on this device: notifications on or off.
     services.users.ticks.listen((_) {
       unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
@@ -292,6 +298,8 @@ class AppServices {
     HaConnector? haConnector,
     http.Client? musicClient,
     AudioOut Function()? audioOut,
+    Future<String> Function(String asset)? webAssets,
+    int? webBindPort,
   }) =>
       AppServices._(
         db: AppDatabase.inMemory(),
@@ -304,6 +312,9 @@ class AppServices {
         musicClient: musicClient,
         // Tests never play sound.
         audioOut: audioOut ?? SilentAudioOut.new,
+        webAssets: webAssets,
+        // Tests: any free port.
+        webBindPort: webBindPort ?? 0,
       );
 
   final AppDatabase db;
@@ -359,6 +370,9 @@ class AppServices {
 
   /// 1.6.0: the music server (Navidrome) and the player.
   late final MusicService music;
+
+  /// 1.6.0: HomeOps Web (Windows; through Tailscale Serve).
+  late final WebAccessService web;
   late final CompanionRepository companionRepo;
   late final CompanionService companion;
   late final HomeRepository homeRepo;
@@ -580,6 +594,7 @@ class AppServices {
     systemd.dispose();
     backups.dispose();
     unawaited(_musicChanges?.cancel());
+    web.dispose();
     music.dispose();
     home.dispose();
     users.dispose();

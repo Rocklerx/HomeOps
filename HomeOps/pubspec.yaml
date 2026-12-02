@@ -67,6 +67,8 @@ flutter:
     - assets/fonts/Michroma-OFL.txt
     - assets/fonts/Inter-OFL.txt
     - assets/images/
+    # 1.6.0 HomeOps Web: the page the Windows app serves (Tailscale Serve).
+    - assets/web/
   fonts:
     - family: JetBrainsMono
       fonts:
