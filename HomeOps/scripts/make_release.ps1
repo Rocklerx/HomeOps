@@ -29,6 +29,7 @@ if (Test-Path $apk) {
 
 # Setup guide and the Home Assistant compose file (1.3), next to the packages.
 $extra = [ordered]@{
+  'docs\SETUP_1.6.md'                     = 'SETUP_1.6.md'
   'docs\SETUP_1.5.md'                     = 'SETUP_1.5.md'
   'docs\SETUP_1.3.md'                     = 'SETUP_1.3.md'
   'docs\CONNECT_HOME_DEVICES.md'          = 'CONNECT_HOME_DEVICES.md'
