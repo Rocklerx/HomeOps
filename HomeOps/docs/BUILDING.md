@@ -152,3 +152,37 @@ on Windows.
 and enables the Files app access to downloaded files. mDNS discovery is
 disabled on iOS because Apple requires a multicast networking entitlement for
 it; Tailscale API discovery, the LAN scan and all SSH features work without it.
+
+## HomeOps Web (1.7)
+
+```
+powershell -File scripts\build_web_core.ps1
+```
+
+builds the app for browsers (`flutter build web --release
+--no-web-resources-cdn`, so CanvasKit comes from the site itself) and
+cross-compiles the core for a Linux x86_64 server (`dart compile exe
+--target-os linux --target-arch x64 lib/web_core/main.dart`). Results in
+`build\web_core\`: `homeops-web-core`, `homeops-web-site.tar.gz` and
+`SHA256SUMS.txt`. Neither holds a setting or a secret; the app writes the
+settings to `~/.homeops-web/config.json` on the server (Settings →
+Accounts → HomeOps Web → Connect).
+
+On the server (as the SSH user, in `~/.homeops-web`, folder mode 700): the
+core in `bin/`, the unpacked site in `site/`, and one container that keeps
+it running, also after a reboot:
+
+```
+docker run -d --name homeops-web --restart unless-stopped --network host \
+  --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -v "$HOME/.homeops-web:/data:ro" --entrypoint /data/bin/homeops-web-core \
+  gcr.io/distroless/base-debian12 --config /data/config.json --site /data/site --host 127.0.0.1 --port 47900
+```
+
+The core listens on 127.0.0.1 only. Share it in the tailnet with
+`sudo tailscale serve --bg 47900` (never Funnel). When installing or
+updating, start the core first with an empty `site/` and check that an
+anonymous `curl -i http://127.0.0.1:47900/main.dart.js` answers 401 with
+`WWW-Authenticate: Session realm="HomeOps Web"`; only then copy the site.
+To update, replace `bin/homeops-web-core` and `site/`, then `docker restart
+homeops-web`.

@@ -1,3 +1,100 @@
+# HomeOps 1.7.0 (build 12)
+
+Released 5 December 2026. Install it over any earlier version (1.0.x to
+1.6.0); your servers, history, stored credentials, medicines, smart-home
+devices, scenes, users and sync settings are kept. 1.7.0 is your list of 5
+December. The one-time steps are in `SETUP_1.7.md`.
+
+## Fixed in 1.7.0
+
+### Apple TV: the Bluetooth way
+
+- Why a new way was not saved and the old one stayed: HomeOps refused a way
+  of more than 30 steps without saying so. A way can now have up to 80
+  steps, and if one cannot be saved, the message says why.
+- **Home** is recorded now (and Top menu).
+- **Reset** (it asks first) deletes the recorded way, on all your devices.
+- Playing the way back waits 1 second after every OK, Home and Back, so no
+  press is lost while the Apple TV is still animating.
+
+### Music stopped after each song
+
+- The phone's own player now holds the whole list, so the next song starts
+  by itself, also with the screen locked or HomeOps in the background.
+  Played songs are still reported to Navidrome.
+- Changing Up Next (add, remove, move, shuffle) no longer interrupts the
+  song that is playing.
+
+## New in 1.7.0
+
+### Music controls outside HomeOps
+
+- Lock screen, notification panel, Control Center (iPhone) and headphone
+  buttons: play, pause, next, previous and the progress bar, as in other
+  music apps. The volume is the phone's own (its buttons and slider).
+
+### Speakers: the system's own picker
+
+- The speaker button opens the picker the phone has for every music app:
+  AirPlay and Bluetooth on the iPhone, the output switcher on Android 11
+  and later (the Bluetooth settings on older Android), the sound settings
+  on Windows. The Home Assistant speaker list and "Echo by Bluetooth" are
+  removed for now; pair an Echo like any Bluetooth speaker.
+
+### Ten app icons
+
+- **Settings → Display → App icon**: Classic, Midnight, Glass, Sunset,
+  Aurora, Forest, Terminal, Light, Dark, Gold, all with the HomeOps house
+  and pulse mark. Android and iPhone; each device keeps its own. Some
+  Android home screens take the icon off once while it changes: add
+  HomeOps again from the app list.
+
+### More looks
+
+- **Settings → Display → Look**: Neon (the look so far, unchanged),
+  Midnight, Graphite, Black (for OLED screens), Ocean, Sunset, Forest,
+  Lavender and Rose, each in a dark and a light version, and **Soft light
+  behind the pages**. The colour modes work on top of every look.
+
+### HomeOps Web: the app itself in any browser
+
+- The real HomeOps, built for browsers: the same pages, with the phone
+  layout on a phone, the tablet layout on a tablet and the desktop layout
+  on a computer.
+- A small core on one of your servers (C1) serves it. Every page and file
+  needs a sign-in with the HomeOps **admin** user name and password; five
+  wrong passwords pause the sign-in. The core listens only on the server
+  itself and Tailscale Serve brings it to your own devices in your tailnet
+  over HTTPS; never use Tailscale Funnel for it.
+- The browser keeps no data: it gets everything through your encrypted
+  sync, like a new phone. The core reaches your servers (SSH stays
+  encrypted end to end), Home Assistant and Navidrome for the browser, but
+  only the addresses the app sent it.
+- **Settings → Accounts → HomeOps Web → Connect** sends the core its
+  settings over the app's own SSH connection, and again by itself after
+  changes; **Disconnect** closes the website.
+- In the browser, files download one by one (folders in the apps); playing
+  a file in VLC, Wake-on-LAN without a relay server, the network scan, the
+  app icon, notifications while the page is closed and Apple Health stay in
+  the apps.
+- The 1.6 HomeOps Web (served by the Windows app) is removed.
+
+### Apple Health: the reason, confirmed
+
+- Apple gives the Apple Health permission only to apps signed with a paid
+  Apple Developer account. Sideloadly signs HomeOps with your free Apple
+  ID, which cannot include it; HomeOps now says so in plain words. A free
+  way (an iPhone Shortcuts automation that sends your sleep to HomeOps) is
+  possible and waits for your OK.
+
+## Not tried for 1.7.0
+
+- The real Apple TV, phones, Echo, Navidrome and Home Assistant: tested
+  with stand-ins, the WSL test lab and the Android emulator.
+- HomeOps Web through Tailscale Serve: the core runs on C1 and was checked
+  there on 127.0.0.1 with a stand-in sign-in; the share needs your one
+  `sudo tailscale serve` command, and your data needs your **Connect**.
+
 # HomeOps 1.6.0 (build 11)
 
 Released 2 December 2026. Install it over any earlier version (1.0.x to

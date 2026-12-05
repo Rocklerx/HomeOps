@@ -202,6 +202,19 @@ Status per requirement of the HomeOps specification.
 | Found in 1.6.0 testing: the full music player showed the page behind it (Android emulator, Impeller on OpenGL ES) | Fixed | That GPU cannot run Impeller's gradient shader, and the blur layer stood over a cover that had not loaded: now a plain black fill, the blur only over a loaded cover, a plain darkening. "Close the player" is its own small button for screen readers. Widget test; emulator S19 (solid black player) |
 | Found in 1.6.0 testing: a cancelled download could be reported as failed on Windows | Fixed | Another program (a virus scanner) can hold the new `.part` file for a moment; its removal now tries again for up to 3 s and the outcome stays "cancelled". Lab test |
 
+## Added and fixed in 1.7.0 (owner's list, 5 Dec 2026)
+
+| Item | Status | Notes |
+|---|---|---|
+| 1. Apple TV way: Home not recorded; a new way not saved (old one stays); a Reset button; 1 s wait after OK, Home, Back | Fixed (not tried on the real Apple TV) | Cause: ways over 30 steps were refused without a message. Now up to 80 steps and a refusal says why; Home and Top menu recorded; Reset (asks first) deletes the way on all devices; playback waits 1 s after OK, Menu, Home, Top menu. Tests |
+| 2. Music stopped after each song, the next did not start | Fixed (not tried with the real Navidrome) | The system player holds the whole queue (just_audio + audio_service on Android, iPhone, browser; a Dart queue on Windows) and goes on by itself, also locked. Tests with a stand-in Navidrome |
+| 3. OS media controls (lock screen, notification panel, ...) | Done (not tried on a real phone) | audio_service media session: play, pause, next, previous, progress bar, headset buttons; the volume is the phone's own |
+| 4. The speaker button like the native player | Done (not tried on a real phone) | The system picker: Android 14+ output switcher, 12-13 media output dialog, 11 Settings panel, older Bluetooth settings; iPhone AVRoutePickerView (AirPlay, Bluetooth); Windows sound settings; the Home Assistant list and Echo by Bluetooth removed |
+| 5. Ten app icons in Settings | Done | Settings -> Display -> App icon; Android activity aliases, iPhone alternate icons; Windows and the browser keep Classic. Tests |
+| 6. More looks | Done | Nine looks (Neon unchanged, checked value by value), each dark and light, optional soft light behind the pages; contrast test in every look |
+| 7. The website = this app 1:1 in any browser, sign-in for the admin, mobile / tablet / desktop UI, core on C1 | Done (Tailscale Serve and the owner's data not tried: they need his sudo and his Connect) | Flutter web build of the app served by a Dart core on C1 (Docker, 127.0.0.1:47900, restarts by itself); sign-in with the admin's PBKDF2 hash, fail-closed; SSH relay and Home Assistant / Navidrome proxy only to the addresses the app sent. Tests (core 11, browser path 6 incl. SSH to the lab through the relay); headless Edge locally (sign-in, desktop / tablet / phone layouts, relay); on C1 anonymous denial checked before and after the site was copied, then a stand-in sign-in |
+| 8. Apple Health: "no Apple Health" in the signature | Explained (needs a paid Apple account) | Apple gives HealthKit only to apps signed with a paid developer account; the message says so now; a free Shortcuts way is offered in the report |
+
 ## Terminal
 
 | Requirement | Status | Notes |

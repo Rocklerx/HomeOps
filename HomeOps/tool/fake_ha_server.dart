@@ -30,7 +30,9 @@ Future<void> main(List<String> args) async {
   Timer.periodic(const Duration(milliseconds: 500), (_) {
     for (; seen < ha.calls.length; seen++) {
       final c = ha.calls[seen];
-      stdout.writeln('CALL ${c['domain']}.${c['service']} ${(c['target'] as Map?)?['entity_id'] ?? ''} ${c['service_data'] ?? ''}');
+      // The time the call arrived (HH:mm:ss.mmm) at the end of the line.
+      final at = seen < ha.callTimes.length ? ha.callTimes[seen].toIso8601String().substring(11, 23) : '';
+      stdout.writeln('CALL ${c['domain']}.${c['service']} ${(c['target'] as Map?)?['entity_id'] ?? ''} ${c['service_data'] ?? ''} @$at');
     }
   });
   final minutes = int.parse(arg('minutes', '30'));

@@ -399,8 +399,12 @@ class HealthService {
   static String _plain(String e) {
     final t = e.toLowerCase();
     if (t.contains('entitlement')) {
-      return 'Apple Health answered that this copy has no Health permission: when Sideloadly signed HomeOps with your Apple ID, '
-          'the new signature did not include it, although the "-health-test" file asks for it. HomeOps\' own medicine log works without it.';
+      // 1.7.0: confirmed. Apple gives the Health permission only to apps
+      // signed with a paid Apple Developer account; Sideloadly signs with
+      // the owner's free Apple ID, so the signature cannot carry it.
+      return 'Apple Health answered that this copy has no Health permission. Apple gives it only to apps signed with a paid '
+          'Apple Developer account; Sideloadly signs HomeOps with your free Apple ID, which cannot include it. '
+          'HomeOps\' own medicine log works without it.';
     }
     if (t.contains('missingplugin') || t.contains('no implementation')) return 'Apple Health is only on the iPhone app.';
     return e;

@@ -247,9 +247,8 @@ class HealthPanel extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Sideloadly signed this copy without the Apple Health permission, although the "-health-test" file asks for it: '
-                      'with a free Apple ID it may leave it out. You can still try Connect; Apple Health then answers itself. '
-                      'Everything else works without it.',
+                      'This copy has no Apple Health permission: Apple gives it only to apps signed with a paid Apple Developer account, '
+                      'and Sideloadly signs HomeOps with your free Apple ID. Everything else works without it, also HomeOps\' own medicine log.',
                       style: theme.textTheme.bodySmall?.copyWith(color: AppColors.warning),
                     ),
                   ),

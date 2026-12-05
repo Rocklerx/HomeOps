@@ -406,6 +406,66 @@ D: music 13; E: HomeOps Web 14; ideas for 15 in the report).
   Its "Close the player" label also covered the whole player for a screen
   reader; it is its own small button now. Widget test for both.
 
+## 7f. Version 1.7.0 (5 December 2026)
+
+The owner's list of 5 December (8 items), committed in two parts (items
+1-6, then the website, item 7); item 8 answered in the report.
+
+- **Apple TV way (1).** The cause of "the new way is not saved, the old one
+  stays": `saveTvBluetoothPath` refused ways over 30 steps without a
+  message. Now `maxPathSteps` = 80 and a refusal says why; the recorder
+  keeps `home` and `top_menu`; playback waits `tvAfterKeyWait` (1 s) after
+  select, menu, home and top_menu; **Reset** saves an empty way, which
+  syncs.
+- **Music (2-4).** One song at a time was the cause of the stops (the next
+  song needed HomeOps' Dart code, which the OS pauses). Android, iPhone and
+  the browser now use just_audio 0.10.6 + audio_service 0.18.19 +
+  audio_session 0.2.4: the whole queue sits in the system player (ExoPlayer,
+  AVQueuePlayer), which goes on by itself and drives the lock screen, the
+  notification, Control Center and headset buttons. `AudioOut.advanced`
+  reports songs the player went on to; queue edits run one after another
+  with a 700 ms quiet window, so index changes from edits are not taken as
+  song changes; shuffle is a `reorder` around the playing song. Windows
+  keeps audioplayers with the queue in Dart. The speaker button is the
+  system's picker over the channel `homeops/route`: Android 14+
+  MediaRouter2 `showSystemOutputSwitcher`, 12-13 the System UI media output
+  dialog, 11 the Settings media output panel, else the Bluetooth settings;
+  iPhone an `AVRoutePickerView` whose button is pressed from code; Windows
+  `ms-settings:sound`. The Home Assistant speakers and the Echo by
+  Bluetooth are removed. Rejected: our own Kotlin/Swift media session.
+- **App icons (5).** `tool/make_icon_set.py`: ten icons with the same mark.
+  Android: one `activity-alias` per icon; the new one is switched on before
+  the old ones are switched off (DONT_KILL_APP). iPhone: alternate icon
+  sets with `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`.
+- **Looks (6).** `lib/ui/looks.dart`: nine looks with a dark and a light
+  palette; Neon is the old theme value by value (a test compares every
+  colour); text contrast at least 7:1 (grey text 4.5:1, buttons 3:1) in
+  every look; the optional glow behind the pages.
+- **HomeOps Web (7).** The owner: the website is "this exact app 1-1",
+  with a sign-in, the core on C1. So the app is built with `flutter build
+  web` and served by a small Dart core (`lib/web_core`, compiled for Linux
+  with `dart compile exe --target-os linux`). Browser gaps closed in the
+  app: SQLite as wasm in memory (`db_open_web.dart`, `web/sqlite3.wasm`),
+  gzip without dart:io, no isolates, SSH over the core's WebSocket relay
+  (`RelaySocket` as dartssh2's socket), Home Assistant's WebSocket and
+  Navidrome's http through the core's proxy, Google access tokens from the
+  core, downloads handed to the browser, VLC / UDP / mDNS / Process left
+  out. The core: static files (ETag, 304, gzip), sign-in against the
+  admin's PBKDF2 hash (fail-closed without settings), 256-bit session
+  cookies (HttpOnly, Secure, SameSite=Strict), Origin checks for API calls
+  and WebSockets, a growing pause after five wrong passwords, the relay
+  and the proxy only to the addresses the app sent, 127.0.0.1 only;
+  Tailscale Serve shares it in the tailnet. The app's Connect writes the
+  settings file over its own SSH connection (umask 077, mode 600, JSON on
+  stdin). Rejected: a LAN or 0.0.0.0 bind, Tailscale Funnel, and the 1.6.0
+  page served by the Windows app (removed).
+- **Found by testing (7).** With `Referrer-Policy: no-referrer` Edge sent
+  the sign-in form with `Origin: null`, which the sign-in refuses: the
+  core now sends `same-origin` (a test keeps refusing `Origin: null`).
+- **Apple Health (8).** Apple lists HealthKit only for the paid developer
+  programmes; the owner's iPhone confirmed the signature lacks it. The
+  message now says so; a Shortcuts automation is offered as a free way.
+
 ## 8. Builds
 
 - Windows: release build with the portable toolchain, packaged as a per-user

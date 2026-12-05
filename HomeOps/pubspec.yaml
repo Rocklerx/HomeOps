@@ -3,7 +3,7 @@ description: "HomeOps - an agentless homelab management client (SSH/SFTP) for Wi
 publish_to: 'none'
 
 # Keep in sync with lib/core/app_info.dart (verified by test/app_info_test.dart).
-version: 1.6.0+11
+version: 1.7.0+12
 
 environment:
   sdk: ^3.14.0

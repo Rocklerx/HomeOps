@@ -1,11 +1,12 @@
 # HomeOps
 
-HomeOps manages Linux homelab servers from Windows, Android and iOS. It talks
-to each server directly over SSH and SFTP, on the LAN or through Tailscale.
-There is no HomeOps server, no agent, no Docker container and no database on
-your servers. Everything HomeOps knows is stored on the device you use, and
-each device works on its own; if you want, your devices share their data
-through your own Google Drive, end-to-end encrypted with your passphrase.
+HomeOps manages Linux homelab servers from Windows, Android, iOS and, since
+1.7, any browser. The apps talk to each server directly over SSH and SFTP, on
+the LAN or through Tailscale. Nothing is installed on your servers; only the
+optional website (HomeOps Web) runs one small program, its core, on a server
+you pick. Everything HomeOps knows is stored on the device you use, and each
+device works on its own; if you want, your devices share their data through
+your own Google Drive, end-to-end encrypted with your passphrase.
 
 ![HomeOps on Windows, first start](docs/screenshots/windows-overview.png)
 
@@ -35,8 +36,9 @@ through your own Google Drive, end-to-end encrypted with your passphrase.
 | Apple Health (1.5, experimental) | On the iPhone, HomeOps can read your sleep and the medication doses you log in the Health app (read only) and share them with your other devices through the sync. Since 1.6 it reads the installed copy's own code signature and says whether the Apple Health permission is really in it. |
 | Users (1.6) | An admin who signs in with a user name and password (only a salted PBKDF2 hash is kept) and users who see only what the admin ticks; a guest preset. Pages a user may not open are not built; Google data, medicines and messages stay the admin's. The round picture on the start page opens the menu. |
 | Layout (1.6) | Your own order of the tab bar, More and the sidebar (2 to 5 tabs on a phone) and of the parts of the start page and the Home page; parts can be hidden. Synced. |
-| Music (1.6) | Your own Navidrome (or another Subsonic server): Listen Now, albums, artists, playlists, favourites, search; an Apple Music style player with Up Next, shuffle, repeat and volume; played songs are reported to the server. Plays on the device, on the Apple TV or other Home Assistant speakers, or on an Echo by Bluetooth. Token sign-in: the password is never sent. |
-| HomeOps Web (1.6) | The start page, Home, Music and the medicine log in a browser, like WhatsApp Web. Served by the Windows app on 127.0.0.1 only and shared with your own tailnet through Tailscale Serve; only the Tailscale logins you list get in, each with a HomeOps user's permissions. |
+| Music (1.6) | Your own Navidrome (or another Subsonic server): Listen Now, albums, artists, playlists, favourites, search; an Apple Music style player with Up Next, shuffle, repeat and volume; played songs are reported to the server. Token sign-in: the password is never sent. Since 1.7 the phone's own player holds the whole queue (the next song starts by itself, also with the screen locked), with the lock screen, notification, Control Center and headset controls; the speaker button opens the system's own picker (AirPlay and Bluetooth on the iPhone, the output switcher on Android). |
+| Looks and icons (1.7) | Nine looks (Neon, the original, plus Midnight, Graphite, Black for OLED, Ocean, Sunset, Forest, Lavender, Rose), each dark and light, with an optional soft light behind the pages; ten app icons for the home screen on Android and iPhone. |
+| HomeOps Web (1.7) | The app itself in any browser, with the phone, tablet or desktop layout by the window size. A small core on one of your servers serves it after a sign-in with the HomeOps admin's user name and password, listens on 127.0.0.1 only and is shared with your own tailnet by Tailscale Serve (HTTPS). The browser keeps no data: it gets everything through the encrypted sync, and the core passes SSH (still encrypted end to end), Home Assistant and Navidrome on only to the addresses the app sent. |
 
 ## Downloads
 
@@ -57,7 +59,8 @@ is published by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
 - [docs/BUILDING.md](docs/BUILDING.md): build HomeOps for Windows, Android and iOS
 - [docs/TESTING.md](docs/TESTING.md): automated tests and the local test lab, with the latest results
 - [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md): prepare a server (SSH key, sudo, Docker group)
-- [docs/SETUP_1.6.md](docs/SETUP_1.6.md): one-time steps for 1.6 (the Apple Health check, the Apple TV's Bluetooth way again, medicine times, users, layout, music, HomeOps Web)
+- [docs/SETUP_1.7.md](docs/SETUP_1.7.md): one-time steps for 1.7 (the Apple TV's Bluetooth way with Reset, music, app icons, looks, HomeOps Web on your server, Apple Health)
+- [docs/SETUP_1.6.md](docs/SETUP_1.6.md): one-time steps for 1.6 (the Apple Health check, the Apple TV's Bluetooth way again, medicine times, users, layout, music)
 - [docs/SETUP_1.5.md](docs/SETUP_1.5.md): one-time steps for 1.5 (Google Calendar changes, the iPhone, Apple Health, the Apple TV's Bluetooth way, the Mount button)
 - [docs/SETUP_1.3.md](docs/SETUP_1.3.md): one-time setup for Google Calendar/Tasks, Home Assistant, Smart Life, Echo, Apple TV and backups
 - [docs/CONNECT_HOME_DEVICES.md](docs/CONNECT_HOME_DEVICES.md): click-by-click guide for the smart home
@@ -73,6 +76,9 @@ lib/data        SQLite schema and repositories, secure storage, settings
 lib/ssh         connections, host key verification, error classification
 lib/services    monitoring, Docker, systemd, SFTP and transfers, terminals, discovery
 lib/ui          theme, navigation shell, screens and widgets
+lib/webapp      HomeOps Web in the browser: the session, the SSH relay socket
+lib/web_core    HomeOps Web's core for the server (sign-in, files, relay, proxy)
+web/            the browser page, its icons and sqlite3.wasm
 test/           unit, widget and integration tests (test/integration needs the lab)
 testlab/        scripts that build the disposable WSL test server
 installer/      Windows installer script (Inno Setup)

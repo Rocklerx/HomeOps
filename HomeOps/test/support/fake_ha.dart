@@ -15,6 +15,10 @@ class FakeHomeAssistant {
   final Map<String, Map<String, Object?>> states = {};
   final List<Map<String, Object?>> calls = [];
 
+  /// When each of [calls] arrived (1.7.0: the emulator check measures the
+  /// pauses of the Apple TV's Bluetooth way).
+  final List<DateTime> callTimes = [];
+
   /// Entities that ignore service calls (switched off at the wall, ...).
   final Set<String> deaf = {};
 
@@ -168,6 +172,7 @@ class FakeHomeAssistant {
           _send(ws, {'id': id, 'type': 'pong'});
         case 'call_service':
           calls.add(m);
+          callTimes.add(DateTime.now());
           final target = (m['target'] as Map?)?['entity_id'];
           if (target is String && !states.containsKey(target)) {
             _send(ws, {'id': id, 'type': 'result', 'success': false, 'error': {'code': 'not_found', 'message': 'Entity $target not found'}});
