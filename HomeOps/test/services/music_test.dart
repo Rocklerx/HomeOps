@@ -5,18 +5,14 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeops/data/companion_repository.dart';
 import 'package:homeops/data/database.dart';
-import 'package:homeops/data/home_repository.dart';
 import 'package:homeops/data/repositories.dart';
 import 'package:homeops/data/secret_store.dart';
-import 'package:homeops/services/home/home_models.dart';
-import 'package:homeops/services/home/home_service.dart';
 import 'package:homeops/services/music/audio_out.dart';
 import 'package:homeops/services/music/music_service.dart';
 import 'package:homeops/services/music/subsonic.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import '../support/fake_ha.dart';
 import '../support/fake_subsonic.dart';
 
 Future<void> _until(bool Function() ok, {Duration max = const Duration(seconds: 5)}) async {
@@ -32,9 +28,9 @@ Future<void> _until(bool Function() ok, {Duration max = const Duration(seconds: 
 const _address = '192.0.2.10:4533';
 
 /// 1.6.0 (owner): "Build a music player inside this app which uses
-/// navidrome ... Apple music style music player with full conrols and
-/// ability to switch the song speaker to echo device, apple tv, or any
-/// other speakers".
+/// navidrome ... Apple music style music player with full conrols".
+/// 1.7.0: the player holds the whole queue, the system's media controls,
+/// the system's own speaker picker (the Home Assistant speakers are gone).
 void main() {
   group('Subsonic client', () {
     test('signs every request with a token; the password itself is never sent', () async {
@@ -120,36 +116,27 @@ void main() {
 
   group('Music player', () {
     late FakeSubsonic sub;
-    late FakeHomeAssistant ha;
     late AppDatabase db;
     late MemorySecretStore secrets;
     late SharedSettings shared;
     late SettingsRepository local;
-    late HomeRepository repo;
-    late HomeService home;
     late SilentAudioOut audio;
     late MusicService music;
 
-    MusicService make() => MusicService(shared: shared, local: local, secrets: secrets, home: home, audio: () => audio, httpClient: sub.client, remoteTick: const Duration(milliseconds: 40));
+    MusicService make() => MusicService(shared: shared, local: local, secrets: secrets, audio: () => audio, httpClient: sub.client);
 
     setUp(() async {
       sub = FakeSubsonic();
-      ha = FakeHomeAssistant(delay: const Duration(milliseconds: 20))..addHome();
-      await ha.start();
       db = AppDatabase.inMemory();
       secrets = MemorySecretStore();
       shared = SharedSettings(db);
       local = SettingsRepository(db);
-      repo = HomeRepository(db, shared);
-      home = HomeService(db: db, secrets: secrets, shared: shared, repo: repo, confirmTimeout: const Duration(milliseconds: 600));
       audio = SilentAudioOut();
       music = make();
     });
 
     tearDown(() async {
       music.dispose();
-      home.dispose();
-      await ha.stop();
       db.close();
     });
 
@@ -157,17 +144,6 @@ void main() {
       expect(await music.connect(_address, 'tester', 'test-pass'), isNull);
       return (await music.client!.album('al-1')).songs;
     }
-
-    Future<void> connectHome(List<String> pick) async {
-      await home.configure(home: '127.0.0.1:9', tailscale: ha.base.toString(), token: 'test-token');
-      await _until(() => home.status.value.connected);
-      var i = 0;
-      for (final e in pick) {
-        repo.saveDevice(HomeDevice(entityId: e, kind: HomeDevice.guessKind(e, home.entity(e)?.attributes ?? const {}), sortOrder: i++));
-      }
-    }
-
-    List<Map<String, Object?>> haCalls(String service) => [for (final c in ha.calls) if (c['service'] == service) c];
 
     test('sign-in: a wrong password saves nothing; the right one is kept, the password only in secure storage', () async {
       expect(await music.connect(_address, 'tester', 'nope'), 'Wrong user name or password.');
@@ -312,72 +288,113 @@ void main() {
       expect(p.playing, isFalse);
     });
 
-    test('speakers: this device, the Apple TV and Echos picked for Home, and other speakers that play links', () async {
-      ha.put('media_player.kitchen', 'idle', {'friendly_name': 'Kitchen speaker', 'supported_features': 512 | 1 | 4});
-      ha.put('media_player.tv_box', 'idle', {'friendly_name': 'TV box', 'supported_features': 1});
-      await connectHome(['media_player.echo_1', 'media_player.apple_tv']);
-      final outs = music.outputs();
-      expect(outs.first, MusicOutput.device);
-      expect([for (final o in outs) (o.kind, o.id)], [
-        (OutputKind.device, 'device'),
-        (OutputKind.echoBluetooth, 'media_player.echo_1'),
-        (OutputKind.speaker, 'media_player.apple_tv'),
-        (OutputKind.speaker, 'media_player.kitchen'),
-      ], reason: 'Echo 2 is not picked and plays no links; the TV box cannot play media');
-    });
-
-    test('a song on the Apple TV: the link through Home Assistant, pause, play, and the next song when it ends', () async {
+    // 1.7.0 (owner): "Music app is good but its getting stopped after each
+    // song, also not playing next song automnatically".
+    test('the player holds the whole queue and goes on by itself; a song that ends counts as played', () async {
       final songs = await signedIn();
-      await connectHome(['media_player.apple_tv']);
-      ha.put('media_player.apple_tv', 'idle');
       await music.playSongs(songs);
-      expect(await music.setOutput(MusicOutput.speaker('media_player.apple_tv', 'Living room Apple TV')), isNull);
-      expect(audio.calls, contains('stop'), reason: 'no longer played here');
-      final play = haCalls('play_media').last;
-      final data = (play['service_data']! as Map).cast<String, Object?>();
-      expect(data['media_content_type'], 'music');
-      final link = Uri.parse(data['media_content_id']! as String);
-      expect(link.path, '/rest/stream.view');
-      expect(link.queryParameters['id'], 's1');
-      expect(link.queryParameters.containsKey('p'), isFalse, reason: 'no password in the link');
-      expect((play['target']! as Map)['entity_id'], 'media_player.apple_tv');
-      await _until(() => music.player.value.playing && !music.player.value.loading);
-
-      await music.pause();
-      expect(haCalls('media_pause'), hasLength(1));
-      await music.resume();
-      expect(haCalls('media_play'), hasLength(1));
-
-      // The Apple TV finished the song.
-      ha.put('media_player.apple_tv', 'idle', {'media_content_id': null});
+      expect(audio.queueIds, ['s1', 's2', 's3'], reason: 'the whole album, not one song');
+      expect(audio.queueIndex, 0);
+      // The covers for the lock screen and the notification.
+      expect(audio.queue.first.art?.queryParameters['id'], 'al-1');
+      expect(audio.queue.first.title, 'First Song');
+      expect(audio.queue.first.duration, const Duration(seconds: 180));
+      final queues = audio.calls.where((c) => c.startsWith('queue')).length;
+      audio.finish();
       await _until(() => music.player.value.current!.id == 's2');
-      await _until(() => haCalls('play_media').any((c) => Uri.parse('${(c['service_data']! as Map)['media_content_id']}').queryParameters['id'] == 's2'));
-      await _until(() => home.entity('media_player.apple_tv')!.playing && !music.player.value.loading);
-
-      // Back to this device: the speaker stops, the song goes on here.
-      expect(await music.setOutput(MusicOutput.device), isNull);
-      expect(haCalls('media_stop'), isNotEmpty);
-      expect(audio.calls.last, startsWith('play s2'));
+      expect(music.player.value.playing, isTrue);
+      expect(music.player.value.position, Duration.zero);
+      expect(audio.calls.where((c) => c.startsWith('queue')).length, queues, reason: 'the player went on; HomeOps did not start the song');
+      await _until(() => sub.played.contains('s1'));
+      await _until(() => sub.calls.any((c) => c.$1 == 'scrobble' && c.$2['id'] == 's2' && c.$2['submission'] == 'false'));
+      // Changes of Up Next go to the player's queue too.
+      final other = (await music.client!.album('al-2')).songs.single;
+      music.playNext(other);
+      music.addToQueue(songs.first);
+      music.move(4, 2);
+      music.removeAt(3);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(music.player.value.queue.map((s) => s.id), ['s1', 's2', 's1', 's3']);
+      expect(audio.queueIds, ['s1', 's2', 's1', 's3']);
+      expect(audio.queueIndex, music.player.value.index);
+      audio.finish();
+      await _until(() => music.player.value.index == 2);
+      expect(music.player.value.current!.id, 's1');
+      // Shuffle: the song goes on, only the order around it changes.
+      music.setShuffle(true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.calls.last, startsWith('order s1,'));
+      expect(audio.queueIndex, 0);
+      expect(audio.queueIds, music.player.value.queue.map((s) => s.id).toList());
     });
 
-    test('an Echo by Bluetooth: this device\'s name is picked once, the Echo connects, and goes back to its speaker', () async {
+    // 1.7.0 (owner): "integrate it with the OS level player, so that just
+    // like other apps i can pause, play, click next, previous, progress bar
+    // ... in lock screen, notification panel".
+    test('the buttons of the lock screen and the notification do what HomeOps\' own buttons do', () async {
       final songs = await signedIn();
-      await connectHome(['media_player.echo_1']);
-      ha.put('media_player.echo_1', 'idle', {'source_list': ['Local Speaker', 'Phone A'], 'source': 'Local Speaker'});
-      await _until(() => home.entity('media_player.echo_1')?.sourceList.length == 2);
       await music.playSongs(songs);
-      final echo = music.outputs().firstWhere((o) => o.kind == OutputKind.echoBluetooth);
-      expect(await music.setOutput(echo), contains('Bluetooth name'));
-      expect(music.echoBluetoothChoices(echo.id), ['Phone A']);
-      music.setEchoBluetoothName(echo.id, 'Phone A');
-      final stops = audio.calls.where((c) => c == 'stop').length;
-      expect(await music.setOutput(echo), isNull);
-      final sel = haCalls('select_source').last;
-      expect((sel['service_data']! as Map)['source'], 'Phone A');
-      expect(audio.calls.where((c) => c == 'stop').length, stops, reason: 'the song plays on here, without a break');
-      expect(music.player.value.note, contains('Bluetooth'));
-      expect(await music.setOutput(MusicOutput.device), isNull);
-      expect((haCalls('select_source').last['service_data']! as Map)['source'], 'Local Speaker');
+      audio.press(const MediaCommand(MediaCommandKind.pause));
+      await _until(() => !music.player.value.playing);
+      expect(audio.calls.last, 'pause');
+      audio.press(const MediaCommand(MediaCommandKind.play));
+      await _until(() => music.player.value.playing);
+      expect(audio.calls.last, 'resume');
+      audio.press(const MediaCommand(MediaCommandKind.next));
+      await _until(() => music.player.value.current!.id == 's2');
+      expect(audio.calls.last, 'play s2');
+      audio.press(const MediaCommand(MediaCommandKind.previous));
+      await _until(() => music.player.value.current!.id == 's1');
+      audio.press(const MediaCommand(MediaCommandKind.seek, position: Duration(seconds: 42)));
+      await _until(() => music.player.value.position == const Duration(seconds: 42));
+      expect(audio.calls.last, 'seek 42');
+      audio.press(const MediaCommand(MediaCommandKind.jump, index: 2));
+      await _until(() => music.player.value.current!.id == 's3');
+      audio.press(const MediaCommand(MediaCommandKind.toggle));
+      await _until(() => !music.player.value.playing);
+      audio.press(const MediaCommand(MediaCommandKind.stop));
+      await _until(() => audio.calls.last == 'stop');
+      expect(music.player.value.queue, hasLength(3), reason: 'Stop keeps the queue');
+      // Play after Stop: the queue is given to the player again, where it was.
+      audio.report(const Duration(seconds: 7));
+      await _until(() => music.player.value.position == const Duration(seconds: 7));
+      await music.resume();
+      expect(audio.calls.last, 'play s3 at 7');
+    });
+
+    test('paused from outside HomeOps (a call, a headset): the player shows it', () async {
+      final songs = await signedIn();
+      await music.playSongs(songs);
+      audio.outside(false);
+      await _until(() => !music.player.value.playing);
+      audio.outside(true);
+      await _until(() => music.player.value.playing);
+      // A song that fails: the message, and Play loads the queue again.
+      audio.fail('The song could not be played (test).');
+      await _until(() => music.player.value.error != null);
+      expect(music.player.value.playing, isFalse);
+      final queues = audio.calls.where((c) => c.startsWith('queue')).length;
+      await music.resume();
+      expect(audio.calls.where((c) => c.startsWith('queue')).length, queues + 1);
+      expect(music.player.value.error, isNull);
+      expect(music.player.value.playing, isTrue);
+    });
+
+    // 1.7.0 (owner): "regarding the play on other device option for
+    // speakers, for now route it just like the native player do".
+    test('the speaker button opens the system\'s own choice of speakers', () async {
+      final songs = await signedIn();
+      await music.playSongs(songs);
+      expect(await music.speakerName(), isNull, reason: 'this device');
+      expect(await music.showSpeakers(), isTrue);
+      expect(audio.calls.last, 'speakers');
+      audio.route = 'Kitchen speaker';
+      expect(await music.speakerName(), 'Kitchen speaker');
+      audio.hasRoutePicker = false;
+      expect(await music.showSpeakers(), isFalse);
+      await music.setVolume(0.5);
+      expect(audio.calls.last, 'volume 50');
+      expect(music.player.value.volume, 0.5);
     });
   });
 }

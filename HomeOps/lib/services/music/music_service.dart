@@ -9,56 +9,25 @@ import '../../core/app_log.dart';
 import '../../data/companion_repository.dart';
 import '../../data/repositories.dart';
 import '../../data/secret_store.dart';
-import '../home/ha_client.dart' show MediaFeature;
-import '../home/home_models.dart';
-import '../home/home_service.dart';
 import 'audio_out.dart';
+import 'native_audio_out.dart';
 import 'subsonic.dart';
 
 /// 1.6.0 music (owner: "a Apple music style music player with full conrols
 /// and ability to switch the song speaker to echo device, apple tv, or any
 /// other speakers").
+///
+/// 1.7.0 (owner, after 4 days: "its getting stopped after each song, also
+/// not playing next song automnatically"; "integrate it with the OS level
+/// player"; "regarding the play on other device option for speakers, for
+/// now route it just like the native player do"): the player of this device
+/// holds the whole queue and goes on by itself, also with the screen locked;
+/// the lock screen, the notification and Control Center show the song with
+/// their buttons; the speaker button opens the system's own picker
+/// (AirPlay, Bluetooth, the Android output switcher). The Home Assistant
+/// speakers of 1.6.0 are gone for now.
 
 enum MusicRepeat { off, all, one }
-
-enum OutputKind {
-  /// This phone, tablet or computer.
-  device,
-
-  /// A Home Assistant speaker that plays a link itself (Apple TV, Google /
-  /// Chromecast, Sonos, ...): media_player.play_media.
-  speaker,
-
-  /// An Echo: Echos cannot play a link, so this device plays and the Echo
-  /// is asked to connect to it by Bluetooth (media_player.select_source with
-  /// this device's Bluetooth name).
-  echoBluetooth,
-}
-
-/// Where the music plays.
-@immutable
-class MusicOutput {
-  const MusicOutput._(this.kind, this.id, this.name);
-
-  static const device = MusicOutput._(OutputKind.device, 'device', 'This device');
-
-  factory MusicOutput.speaker(String entityId, String name) => MusicOutput._(OutputKind.speaker, entityId, name);
-  factory MusicOutput.echo(String entityId, String name) => MusicOutput._(OutputKind.echoBluetooth, entityId, name);
-
-  final OutputKind kind;
-
-  /// 'device' or the media_player entity.
-  final String id;
-  final String name;
-
-  bool get remote => kind == OutputKind.speaker;
-
-  @override
-  bool operator ==(Object other) => other is MusicOutput && other.kind == kind && other.id == id;
-
-  @override
-  int get hashCode => Object.hash(kind, id);
-}
 
 @immutable
 class MusicPlayerState {
@@ -71,17 +40,15 @@ class MusicPlayerState {
     this.duration,
     this.shuffle = false,
     this.repeat = MusicRepeat.off,
-    this.output = MusicOutput.device,
     this.volume = 1.0,
     this.error,
-    this.note,
   });
 
   final List<MusicSong> queue;
   final int index;
   final bool playing;
 
-  /// Starting a song (here or on a speaker).
+  /// Starting a song.
   final bool loading;
   final Duration position;
 
@@ -89,14 +56,10 @@ class MusicPlayerState {
   final Duration? duration;
   final bool shuffle;
   final MusicRepeat repeat;
-  final MusicOutput output;
   final double volume;
 
   /// Why the last song did not play.
   final String? error;
-
-  /// A short note about the speaker ("Sent; the speaker did not report ...").
-  final String? note;
 
   MusicSong? get current => index >= 0 && index < queue.length ? queue[index] : null;
   List<MusicSong> get upNext => index < 0 ? queue : queue.sublist(min(index + 1, queue.length));
@@ -113,12 +76,9 @@ class MusicPlayerState {
     bool clearDuration = false,
     bool? shuffle,
     MusicRepeat? repeat,
-    MusicOutput? output,
     double? volume,
     String? error,
     bool clearError = false,
-    String? note,
-    bool clearNote = false,
   }) =>
       MusicPlayerState(
         queue: queue ?? this.queue,
@@ -129,10 +89,8 @@ class MusicPlayerState {
         duration: clearDuration ? null : (duration ?? this.duration),
         shuffle: shuffle ?? this.shuffle,
         repeat: repeat ?? this.repeat,
-        output: output ?? this.output,
         volume: volume ?? this.volume,
         error: clearError ? null : (error ?? this.error),
-        note: clearNote ? null : (note ?? this.note),
       );
 }
 
@@ -142,40 +100,17 @@ class MusicService {
     required SharedSettings shared,
     required SettingsRepository local,
     required SecretStore secrets,
-    required HomeService home,
     AudioOut Function()? audio,
     http.Client? httpClient,
     DateTime Function()? clock,
     this.onSecretChanged,
-    this.onPlaying,
-    Duration remoteTick = const Duration(seconds: 1),
   })  : _shared = shared,
         _local = local,
         _secrets = secrets,
-        _home = home,
-        _audioFactory = audio ?? PluginAudioOut.new,
+        _audioFactory = audio ?? defaultAudioOut,
         _http = httpClient,
-        _clock = clock ?? DateTime.now,
-        _remoteTick = remoteTick {
-    player.addListener(() {
-      hasSong.value = player.value.hasSong;
-      _holdCheck();
-    });
-  }
-
-  /// "Title · Artist" while music plays, null when it stops (Android keeps
-  /// HomeOps running meanwhile, with a notification, so the next song still
-  /// starts with the screen off).
-  final void Function(String? playing)? onPlaying;
-  String? _held;
-
-  void _holdCheck() {
-    final s = player.value;
-    final song = s.current;
-    final t = s.playing && song != null ? '${song.title}${song.artist.isEmpty ? '' : ' · ${song.artist}'}' : null;
-    if (t == _held) return;
-    _held = t;
-    onPlaying?.call(t);
+        _clock = clock ?? DateTime.now {
+    player.addListener(() => hasSong.value = player.value.hasSong);
   }
 
   static const serverKey = 'music.server';
@@ -184,18 +119,15 @@ class MusicService {
   /// This device's queue (local, not synced).
   static const queueKey = 'music.queue';
 
-  /// This device's Bluetooth name as an Echo lists it (local: every device
-  /// has its own): `music.echoBluetooth.<entity>`.
-  static String echoNameKey(String entityId) => 'music.echoBluetooth.$entityId';
+  /// The most songs in the queue (an album, a playlist, the favourites).
+  static const maxQueue = 1000;
 
   final SharedSettings _shared;
   final SettingsRepository _local;
   final SecretStore _secrets;
-  final HomeService _home;
   final AudioOut Function() _audioFactory;
   final http.Client? _http;
   final DateTime Function() _clock;
-  final Duration _remoteTick;
 
   /// The password changed (sync passes it to the other devices).
   final VoidCallback? onSecretChanged;
@@ -213,7 +145,6 @@ class MusicService {
   SubsonicClient? _client;
   AudioOut? _audio;
   final _subs = <StreamSubscription<Object?>>[];
-  Timer? _remoteTimer;
   Timer? _saveTimer;
   bool _disposed = false;
   List<MusicSong>? _unshuffled;
@@ -223,11 +154,12 @@ class MusicService {
   String? _nowPlayingSent;
   String? _playedSent;
 
-  // A song on a Home Assistant speaker.
-  DateTime? _remoteStarted;
-  Duration _remoteOffset = Duration.zero;
-  bool _remoteSawPlaying = false;
-  bool _userPaused = false;
+  /// The player holds the queue (false after a restart of HomeOps, a stop
+  /// or an error: the next Play loads it again).
+  bool _loaded = false;
+
+  /// The last song of the queue ended (Play starts it again).
+  bool _atEnd = false;
 
   SubsonicClient? get client => _client;
   String get address => _shared.get(serverKey) ?? '';
@@ -241,17 +173,17 @@ class MusicService {
     _subs
       ..add(a.position.listen(_localPosition))
       ..add(a.duration.listen((d) {
-        if (player.value.output.remote || d <= Duration.zero) return;
+        if (d <= Duration.zero) return;
         player.value = player.value.copyWith(duration: d);
       }))
-      ..add(a.completed.listen((_) {
-        if (player.value.output.remote) return;
-        unawaited(_ended());
-      }))
+      ..add(a.advanced.listen(_advanced))
+      ..add(a.playing.listen(_playingOutside))
+      ..add(a.completed.listen((_) => _finished()))
       ..add(a.errors.listen((m) {
-        if (player.value.output.remote) return;
+        _loaded = false;
         player.value = player.value.copyWith(playing: false, loading: false, error: m);
-      }));
+      }))
+      ..add(a.commands.listen(_command));
     return a;
   }
 
@@ -357,8 +289,12 @@ class MusicService {
       queue = [first, ...rest];
       index = 0;
     }
-    player.value = player.value.copyWith(queue: queue, index: index, shuffle: shuffle, clearError: true, clearNote: true);
-    await _startCurrent();
+    if (queue.length > maxQueue) {
+      queue = queue.sublist(index, min(queue.length, index + maxQueue));
+      index = 0;
+    }
+    player.value = player.value.copyWith(queue: queue, index: index, shuffle: shuffle, clearError: true);
+    await _load();
   }
 
   /// Play / pause.
@@ -367,14 +303,7 @@ class MusicService {
   Future<void> pause() async {
     final s = player.value;
     if (!s.hasSong) return;
-    _userPaused = true;
-    if (s.output.remote) {
-      await _home.media(s.output.id, 'pause');
-      _remoteOffset = _remotePosition();
-      _remoteStarted = null;
-    } else {
-      await _out.pause();
-    }
+    if (_loaded) await _out.pause();
     player.value = player.value.copyWith(playing: false);
     _saveSoon();
   }
@@ -382,38 +311,27 @@ class MusicService {
   Future<void> resume() async {
     final s = player.value;
     if (!s.hasSong) return;
-    _userPaused = false;
-    if (s.output.remote) {
-      final e = _home.entity(s.output.id);
-      if (e != null && (e.paused || e.playing)) {
-        await _home.media(s.output.id, 'play');
-        _remoteStarted = _clock();
-      } else {
-        // The speaker forgot the song: start it again where it was.
-        await _startCurrent(at: s.position);
-        return;
-      }
-    } else if (_audio == null || s.error != null || _localIdle) {
-      await _startCurrent(at: s.position);
+    if (!_loaded || s.error != null) {
+      // After a restart of HomeOps, a stop or a song that failed.
+      await _load(at: s.position);
       return;
-    } else {
-      await _out.resume();
     }
+    if (_atEnd) {
+      // The queue had ended: the song again from its start.
+      await _go(s.index);
+      return;
+    }
+    await _out.resume();
     player.value = player.value.copyWith(playing: true, clearError: true);
   }
-
-  /// Nothing loaded in the player here (after a restart of HomeOps).
-  bool _localIdle = true;
 
   Future<void> next() async {
     final s = player.value;
     if (s.queue.isEmpty) return;
     if (s.index + 1 < s.queue.length) {
-      player.value = s.copyWith(index: s.index + 1, position: Duration.zero, clearDuration: true);
-      await _startCurrent();
+      await _go(s.index + 1);
     } else if (s.repeat == MusicRepeat.all) {
-      player.value = s.copyWith(index: 0, position: Duration.zero, clearDuration: true);
-      await _startCurrent();
+      await _go(0);
     } else {
       await stop();
       player.value = player.value.copyWith(index: s.queue.length - 1, position: Duration.zero);
@@ -429,56 +347,55 @@ class MusicService {
       await seek(Duration.zero);
       return;
     }
-    player.value = s.copyWith(index: s.index - 1, position: Duration.zero, clearDuration: true);
-    await _startCurrent();
+    await _go(s.index - 1);
   }
 
   /// Plays the song at [index] of the queue.
   Future<void> jumpTo(int index) async {
     final s = player.value;
     if (index < 0 || index >= s.queue.length) return;
-    player.value = s.copyWith(index: index, position: Duration.zero, clearDuration: true);
-    await _startCurrent();
+    await _go(index);
   }
 
   Future<void> seek(Duration to) async {
     final s = player.value;
     if (!s.hasSong) return;
     final t = to < Duration.zero ? Duration.zero : to;
-    if (s.output.remote) {
-      final e = _home.entity(s.output.id);
-      if (e != null && e.supports(MediaFeature.seek)) {
-        await _home.seekTo(s.output.id, t.inMilliseconds / 1000);
-        _remoteOffset = t;
-        _remoteStarted = s.playing ? _clock() : null;
-      } else {
-        // Cannot jump on this speaker: start the song again.
-        if (t == Duration.zero) await _startCurrent();
-      }
-    } else if (_localIdle) {
-      await _startCurrent(at: t);
+    if (!_loaded) {
+      await _load(at: t);
       return;
-    } else {
-      await _out.seek(t);
     }
+    _atEnd = false;
+    await _out.seek(t);
     player.value = player.value.copyWith(position: t);
   }
 
   void setShuffle(bool on) {
     final s = player.value;
     if (on == s.shuffle) return;
+    final cur = s.current;
     if (on) {
-      final cur = s.current;
       _unshuffled = s.queue;
-      final rest = [...s.queue]..removeWhere((x) => identical(x, cur));
+      // Only the entry now (the same song may be in the queue twice).
+      final rest = [...s.queue];
+      if (cur != null) rest.removeAt(s.index);
       rest.shuffle();
       player.value = s.copyWith(shuffle: true, queue: [?cur, ...rest], index: cur == null ? -1 : 0);
     } else {
       final orig = _unshuffled ?? s.queue;
-      final cur = s.current;
       final i = cur == null ? -1 : orig.indexWhere((x) => x.id == cur.id);
       player.value = s.copyWith(shuffle: false, queue: orig, index: i < 0 ? s.index.clamp(-1, orig.length - 1) : i);
       _unshuffled = null;
+    }
+    final now = player.value;
+    final c = _client;
+    if (_loaded && c != null && now.hasSong) {
+      if (now.current!.id == cur?.id) {
+        // The song goes on; only the order around it changes.
+        unawaited(_out.reorder(_tracks(c, now.queue), now.index));
+      } else {
+        unawaited(_load(at: Duration.zero, play: now.playing));
+      }
     }
     _saveSoon();
   }
@@ -486,6 +403,7 @@ class MusicService {
   void cycleRepeat() {
     final s = player.value;
     player.value = s.copyWith(repeat: MusicRepeat.values[(s.repeat.index + 1) % MusicRepeat.values.length]);
+    unawaited(_out.setLoop(_loopOf(player.value.repeat)));
     _saveSoon();
   }
 
@@ -496,10 +414,11 @@ class MusicService {
       unawaited(playSongs([song]));
       return;
     }
-    final q = [...s.queue]..insert(s.index + 1, song);
+    final at = s.index + 1;
+    final q = [...s.queue]..insert(at, song);
     player.value = s.copyWith(queue: q);
     _unshuffled = _unshuffled == null ? null : [..._unshuffled!, song];
-    _saveSoon();
+    _queueChanged((o, c) => o.insert(at, _track(c, song)));
   }
 
   /// At the end of the queue.
@@ -509,9 +428,10 @@ class MusicService {
       unawaited(playSongs([song]));
       return;
     }
+    final at = s.queue.length;
     player.value = s.copyWith(queue: [...s.queue, song]);
     _unshuffled = _unshuffled == null ? null : [..._unshuffled!, song];
-    _saveSoon();
+    _queueChanged((o, c) => o.insert(at, _track(c, song)));
   }
 
   /// Takes the song at [index] out of the queue (not the one playing).
@@ -520,7 +440,7 @@ class MusicService {
     if (index < 0 || index >= s.queue.length || index == s.index) return;
     final q = [...s.queue]..removeAt(index);
     player.value = s.copyWith(queue: q, index: index < s.index ? s.index - 1 : s.index);
-    _saveSoon();
+    _queueChanged((o, _) => o.removeAt(index));
   }
 
   /// Moves a song in the queue ([to] counted after the removal).
@@ -528,45 +448,31 @@ class MusicService {
     final s = player.value;
     if (from < 0 || from >= s.queue.length || to < 0 || to >= s.queue.length || from == to) return;
     final q = [...s.queue];
-    final x = q.removeAt(from);
-    q.insert(to, x);
-    var i = s.index;
-    if (from == s.index) {
-      i = to;
-    } else {
-      if (from < i) i--;
-      if (to <= i) i++;
-    }
-    player.value = s.copyWith(queue: q, index: i);
+    q.insert(to, q.removeAt(from));
+    player.value = s.copyWith(queue: q, index: DartQueueAudioOut.movedIndex(s.index, from, to));
+    _queueChanged((o, _) => o.move(from, to));
+  }
+
+  /// The same change in the player's queue (when it holds the queue).
+  void _queueChanged(Future<void> Function(AudioOut o, SubsonicClient c) change) {
+    final c = _client;
+    if (_loaded && c != null) unawaited(change(_out, c));
     _saveSoon();
   }
 
   /// Stops and keeps the queue.
   Future<void> stop() async {
-    final s = player.value;
-    _stopRemoteWatch();
-    if (s.output.remote) {
-      try {
-        await _home.stopMedia(s.output.id);
-      } catch (_) {}
-    }
     if (_audio != null) await _out.stop();
-    _localIdle = true;
+    _loaded = false;
+    _atEnd = false;
     player.value = player.value.copyWith(playing: false, loading: false);
     _saveSoon();
   }
 
   Future<void> setVolume(double v) async {
-    final s = player.value;
     final level = v.clamp(0.0, 1.0);
-    player.value = s.copyWith(volume: level);
-    switch (s.output.kind) {
-      case OutputKind.device:
-        await _out.setVolume(level);
-      case OutputKind.speaker:
-      case OutputKind.echoBluetooth:
-        await _home.setVolume(s.output.id, level);
-    }
+    player.value = player.value.copyWith(volume: level);
+    await _out.setVolume(level);
   }
 
   /// Heart on or off.
@@ -585,100 +491,39 @@ class MusicService {
     return null;
   }
 
-  // ---- speakers -------------------------------------------------------------
+  // ---- speakers (1.7.0) ---------------------------------------------------------
 
-  /// Where the music can play: this device, the Apple TVs and Echos picked
-  /// for the Home page, and Home Assistant's other speakers that can play a
-  /// link.
-  List<MusicOutput> outputs() {
-    final out = <MusicOutput>[MusicOutput.device];
-    final seen = <String>{};
-    for (final d in _home.visibleDevices()) {
-      if (d.kind == DeviceKind.appletv) {
-        out.add(MusicOutput.speaker(d.entityId, _home.nameOf(d)));
-        seen.add(d.entityId);
-      } else if (d.kind == DeviceKind.echo) {
-        out.add(MusicOutput.echo(d.entityId, _home.nameOf(d)));
-        seen.add(d.entityId);
-      }
-    }
-    for (final e in _home.entities) {
-      if (!e.entityId.startsWith('media_player.') || seen.contains(e.entityId) || e.unavailable) continue;
-      if (isEcho(e.attributes, e.sourceList)) {
-        out.add(MusicOutput.echo(e.entityId, e.name));
-      } else if (e.supports(MediaFeature.playMedia)) {
-        out.add(MusicOutput.speaker(e.entityId, e.name));
-      }
-    }
-    return out;
-  }
+  /// The system's own choice of speakers: AirPlay and Bluetooth on the
+  /// iPhone, the output switcher on Android, the sound settings on Windows.
+  /// False where there is none (the browser).
+  Future<bool> showSpeakers() => _out.showRoutePicker();
 
-  /// An Echo in Home Assistant (Alexa Media Player): it lists its own
-  /// speaker as "Local Speaker" and reports the Echo that heard the last
-  /// request. It cannot play a link.
-  static bool isEcho(Map<String, Object?> attributes, List<String> sources) =>
-      sources.any((s) => s.toLowerCase() == 'local speaker') || attributes.containsKey('last_called') || attributes.containsKey('bluetooth_list');
-
-  /// This device's Bluetooth name on the Echo [entityId] (picked once).
-  String? echoBluetoothName(String entityId) {
-    final v = _local.all()[echoNameKey(entityId)];
-    return v == null || v.isEmpty ? null : v;
-  }
-
-  void setEchoBluetoothName(String entityId, String name) => _local.set(echoNameKey(entityId), name);
-
-  /// The Bluetooth devices the Echo [entityId] knows (Home Assistant's
-  /// source list without the Echo's own speaker).
-  List<String> echoBluetoothChoices(String entityId) =>
-      [for (final s in _home.entity(entityId)?.sourceList ?? const <String>[]) if (s.toLowerCase() != 'local speaker') s];
-
-  /// Moves the music to [to]; the song goes on where it was.
-  Future<String?> setOutput(MusicOutput to) async {
-    final s = player.value;
-    if (to == s.output) return null;
-    final at = s.position;
-    final wasPlaying = s.playing;
-    // Both play from this device (alone or through an Echo by Bluetooth):
-    // the song goes on without a break.
-    final stayHere = !s.output.remote && !to.remote && _audio != null && !_localIdle;
-    // Leave the old one.
-    if (s.output.remote) {
-      _stopRemoteWatch();
-      try {
-        await _home.stopMedia(s.output.id);
-      } catch (_) {}
-    } else if (_audio != null && to.remote) {
-      await _out.stop();
-      _localIdle = true;
-    }
-    if (s.output.kind == OutputKind.echoBluetooth && to.kind != OutputKind.echoBluetooth) {
-      // The Echo goes back to its own speaker.
-      await _home.selectSource(s.output.id, 'Local Speaker');
-    }
-    String? note;
-    if (to.kind == OutputKind.echoBluetooth) {
-      final name = echoBluetoothName(to.id);
-      if (name == null) return 'Pick this device\'s Bluetooth name for ${to.name} first.';
-      final r = await _home.selectSource(to.id, name);
-      note = r.accepted ? 'Asked ${to.name} to connect to "$name" by Bluetooth. The music plays from this device.' : r.message;
-    }
-    player.value = player.value.copyWith(output: to, note: note, clearNote: note == null, clearError: true);
-    if (stayHere) {
-      // An Echo sets the loudness itself; this device plays at full volume.
-      await _out.setVolume(to.kind == OutputKind.device ? player.value.volume : 1.0);
-      return null;
-    }
-    if (s.hasSong && wasPlaying) {
-      await _startCurrent(at: at);
-    } else if (s.hasSong) {
-      player.value = player.value.copyWith(position: at);
-    }
-    return null;
-  }
+  /// Where the sound plays now (an AirPlay or Bluetooth name), null for this
+  /// device itself.
+  Future<String?> speakerName() => _out.currentRoute();
 
   // ---- playing ----------------------------------------------------------------
 
-  Future<void> _startCurrent({Duration at = Duration.zero}) async {
+  static AudioLoop _loopOf(MusicRepeat r) => switch (r) {
+        MusicRepeat.off => AudioLoop.off,
+        MusicRepeat.all => AudioLoop.all,
+        MusicRepeat.one => AudioLoop.one,
+      };
+
+  AudioTrack _track(SubsonicClient c, MusicSong s) => AudioTrack(
+        id: s.id,
+        url: c.streamUrl(s.id),
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        art: s.coverArt == null ? null : c.coverUrl(s.coverArt!, size: 600),
+        duration: s.duration,
+      );
+
+  List<AudioTrack> _tracks(SubsonicClient c, List<MusicSong> songs) => [for (final s in songs) _track(c, s)];
+
+  /// Gives the player the whole queue and plays the song now from [at].
+  Future<void> _load({Duration at = Duration.zero, bool play = true}) async {
     final s = player.value;
     final song = s.current;
     final c = _client;
@@ -687,43 +532,109 @@ class MusicService {
       player.value = s.copyWith(playing: false, error: 'The music server is not set up.');
       return;
     }
-    _userPaused = false;
+    _atEnd = false;
+    player.value = s.copyWith(loading: play, playing: play, position: at, clearDuration: true, clearError: true);
+    await _out.setVolume(s.volume);
+    await _out.setLoop(_loopOf(s.repeat));
+    await _out.setQueue(_tracks(c, s.queue), index: s.index, startAt: at, play: play);
+    if (_disposed) return;
+    _loaded = true;
+    if (player.value.error == null) player.value = player.value.copyWith(loading: false);
+    if (play) _began(song);
+    _saveSoon();
+  }
+
+  /// Plays the song at [i] of the queue the player holds.
+  Future<void> _go(int i) async {
+    final s = player.value;
+    if (!_loaded || s.error != null) {
+      player.value = s.copyWith(index: i, position: Duration.zero, clearDuration: true);
+      await _load();
+      return;
+    }
+    _atEnd = false;
+    player.value = s.copyWith(index: i, playing: true, position: Duration.zero, clearDuration: true, clearError: true);
+    await _out.jump(i);
+    final song = player.value.current;
+    if (song != null) _began(song);
+    _saveSoon();
+  }
+
+  /// A song started: "now playing" for the server.
+  void _began(MusicSong song) {
     _nowPlayingSent = null;
     _playedSent = null;
-    final url = c.streamUrl(song.id);
-    player.value = s.copyWith(loading: true, playing: true, position: at, clearDuration: true, clearError: true);
-    if (s.output.remote) {
-      if (_audio != null) {
-        await _out.stop();
-        _localIdle = true;
-      }
-      final r = await _home.playUrl(s.output.id, url, title: song.title);
-      if (r.outcome == OpOutcome.failed) {
-        player.value = player.value.copyWith(playing: false, loading: false, error: r.message);
-        return;
-      }
-      if (at > Duration.zero && (_home.entity(s.output.id)?.supports(MediaFeature.seek) ?? false)) {
-        await _home.seekTo(s.output.id, at.inMilliseconds / 1000);
-      }
-      _remoteOffset = at;
-      _remoteStarted = _clock();
-      _remoteSawPlaying = false;
-      player.value = player.value.copyWith(loading: false, note: r.outcome == OpOutcome.confirmed ? null : r.message, clearNote: r.outcome == OpOutcome.confirmed);
-      _startRemoteWatch();
-    } else {
-      _stopRemoteWatch();
-      await _out.setVolume(s.output.kind == OutputKind.device ? s.volume : 1.0);
-      await _out.play(url, startAt: at);
-      _localIdle = false;
-      if (player.value.error == null) player.value = player.value.copyWith(loading: false);
-    }
     _report(song, submission: false);
+  }
+
+  /// The song now ended: counted as played, if it was not yet.
+  void _ended() {
+    final song = player.value.current;
+    if (song != null && _playedSent != song.id) {
+      _playedSent = song.id;
+      _report(song, submission: true);
+    }
+  }
+
+  /// The player went on to the song at [i] by itself (the one before
+  /// ended; with repeat one the same song again).
+  void _advanced(int i) {
+    if (_disposed) return;
+    final s = player.value;
+    if (i < 0 || i >= s.queue.length) return;
+    _ended();
+    _atEnd = false;
+    player.value = s.copyWith(index: i, position: Duration.zero, clearDuration: true, loading: false, clearError: true);
+    _began(s.queue[i]);
     _saveSoon();
+  }
+
+  /// The last song of the queue ended.
+  void _finished() {
+    if (_disposed) return;
+    _ended();
+    _atEnd = true;
+    player.value = player.value.copyWith(playing: false, loading: false, position: Duration.zero);
+    _saveSoon();
+  }
+
+  /// Paused or played outside HomeOps (a call, a headset, the lock screen
+  /// of another app).
+  void _playingOutside(bool p) {
+    final s = player.value;
+    if (_disposed || !_loaded || !s.hasSong || p == s.playing) return;
+    if (p && _atEnd) return;
+    player.value = s.copyWith(playing: p);
+    _saveSoon();
+  }
+
+  /// A button of the lock screen, the notification, Control Center, a
+  /// headset or a car: the same as HomeOps' own buttons.
+  void _command(MediaCommand c) {
+    if (_disposed) return;
+    switch (c.kind) {
+      case MediaCommandKind.play:
+        unawaited(resume());
+      case MediaCommandKind.pause:
+        unawaited(pause());
+      case MediaCommandKind.toggle:
+        unawaited(toggle());
+      case MediaCommandKind.next:
+        unawaited(next());
+      case MediaCommandKind.previous:
+        unawaited(previous());
+      case MediaCommandKind.stop:
+        unawaited(stop());
+      case MediaCommandKind.seek:
+        if (c.position != null) unawaited(seek(c.position!));
+      case MediaCommandKind.jump:
+        if (c.index != null) unawaited(jumpTo(c.index!));
+    }
   }
 
   void _localPosition(Duration p) {
     final s = player.value;
-    if (s.output.remote || !s.hasSong) return;
+    if (!s.hasSong) return;
     // About four updates a second are enough for the slider.
     if ((p - s.position).abs() < const Duration(milliseconds: 240) && s.playing && !s.loading) return;
     player.value = s.copyWith(position: p, loading: false);
@@ -752,92 +663,6 @@ class MusicService {
     unawaited(c.scrobble(song.id, submission: submission, at: submission ? _clock() : null).catchError((Object e) {
       log.d('music', 'Scrobble: $e');
     }));
-  }
-
-  Future<void> _ended() async {
-    if (_disposed) return;
-    final s = player.value;
-    final song = s.current;
-    if (song != null && _playedSent != song.id) {
-      _playedSent = song.id;
-      _report(song, submission: true);
-    }
-    if (s.repeat == MusicRepeat.one) {
-      await _startCurrent();
-      return;
-    }
-    if (s.index + 1 < s.queue.length || s.repeat == MusicRepeat.all) {
-      await next();
-    } else {
-      _localIdle = true;
-      _stopRemoteWatch();
-      player.value = s.copyWith(playing: false, position: Duration.zero);
-      _saveSoon();
-    }
-  }
-
-  // ---- a song on a Home Assistant speaker ------------------------------------
-
-  Duration _remotePosition() {
-    final s = player.value;
-    final e = _home.entity(s.output.id);
-    final reported = e?.positionAt(_clock());
-    if (reported != null && _remoteSawPlaying) return Duration(milliseconds: (reported * 1000).round());
-    final started = _remoteStarted;
-    return started == null ? _remoteOffset : _remoteOffset + _clock().difference(started);
-  }
-
-  void _startRemoteWatch() {
-    // Never twice: a second listener would outlive _stopRemoteWatch and
-    // take the speaker's "stopped" for the end of a song.
-    _stopRemoteWatch();
-    _remoteTimer = Timer.periodic(_remoteTick, (_) => _remoteCheck());
-    _home.tick.addListener(_remoteCheck);
-  }
-
-  void _stopRemoteWatch() {
-    _remoteTimer?.cancel();
-    _remoteTimer = null;
-    _home.tick.removeListener(_remoteCheck);
-  }
-
-  bool _remoteEnding = false;
-
-  void _remoteCheck() {
-    final s = player.value;
-    if (!s.output.remote || !s.hasSong || _disposed) return;
-    final e = _home.entity(s.output.id);
-    final now = _clock();
-    final playing = e?.playing ?? false;
-    if (playing) _remoteSawPlaying = true;
-    final pos = _remotePosition();
-    final len = s.length;
-    var ended = false;
-    if (_remoteSawPlaying && !playing && !_userPaused && e != null) {
-      if (e.paused) {
-        // Paused on the speaker itself.
-        _remoteOffset = pos;
-        _remoteStarted = null;
-        player.value = s.copyWith(playing: false, position: pos);
-        return;
-      }
-      ended = true;
-    }
-    // A speaker that never reports playing: the song's length decides.
-    if (!ended && !_userPaused && len > Duration.zero && _remoteStarted != null && pos > len + const Duration(seconds: 4)) ended = true;
-    if (ended) {
-      if (_remoteEnding) return;
-      _remoteEnding = true;
-      unawaited(_ended().whenComplete(() => _remoteEnding = false));
-      return;
-    }
-    if (playing && !s.playing && !_userPaused) {
-      _remoteStarted ??= now;
-    }
-    final shown = len > Duration.zero && pos > len ? len : pos;
-    // Paused here: the speaker may still say "playing" for a moment.
-    player.value = s.copyWith(position: shown, playing: !_userPaused && (s.playing || playing));
-    _maybePlayed(shown);
   }
 
   // ---- saved queue -------------------------------------------------------------
@@ -901,7 +726,6 @@ class MusicService {
     _disposed = true;
     _saveTimer?.cancel();
     if (player.value.queue.isNotEmpty) _save();
-    _stopRemoteWatch();
     for (final s in _subs) {
       unawaited(s.cancel());
     }

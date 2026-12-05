@@ -113,7 +113,7 @@ class _HomeSettingsScreenState extends ConsumerState<HomeSettingsScreen> {
               NeonCard(
                 title: 'Home Assistant',
                 icon: Icons.home_outlined,
-                color: st.connected ? AppColors.success : AppColors.primary,
+                color: st.connected ? AppColors.success : Theme.of(context).colorScheme.primary,
                 subtitle: 'Runs on C1. HomeOps tries both addresses and uses the one that answers. Never open Home Assistant to the internet.',
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   TextField(controller: _home, decoration: const InputDecoration(labelText: 'Address on the home Wi-Fi', hintText: '192.168.1.20:8123')),
@@ -207,7 +207,7 @@ class _HomeSettingsScreenState extends ConsumerState<HomeSettingsScreen> {
               NeonCard(
                 title: 'Groups',
                 icon: Icons.workspaces_outline,
-                color: AppColors.primary,
+                color: Theme.of(context).colorScheme.primary,
                 subtitle: 'Switch several devices at once ("2 of 4 on").',
                 actions: [
                   TextButton.icon(onPressed: devices.isEmpty ? null : () => _editGroup(context, null), icon: const Icon(Icons.add, size: 18), label: const Text('Group')),

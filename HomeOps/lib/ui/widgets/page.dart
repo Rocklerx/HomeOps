@@ -62,7 +62,14 @@ class PageScaffold extends StatelessWidget {
         bottom: bottom,
       ),
       floatingActionButton: floatingActionButton,
-      body: SafeArea(top: false, bottom: !scrollUnderBar, child: body),
+      // 1.7.0: the look's soft light behind the page (none for Neon).
+      body: theme.extension<LookGlow>() == null
+          ? SafeArea(top: false, bottom: !scrollUnderBar, child: body)
+          // expand: the page gets the same tight size as without the light.
+          : Stack(fit: StackFit.expand, children: [
+              const Positioned.fill(child: LookGlowBackground()),
+              SafeArea(top: false, bottom: !scrollUnderBar, child: body),
+            ]),
     );
   }
 }

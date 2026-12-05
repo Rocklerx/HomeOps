@@ -96,7 +96,7 @@ class MessagesBell extends ConsumerWidget {
             child: Badge(
               isLabelVisible: n > 0,
               label: Text('$n'),
-              backgroundColor: open.any((m) => m.important && m.state == MessageState.active) ? AppColors.danger : AppColors.primary,
+              backgroundColor: open.any((m) => m.important && m.state == MessageState.active) ? AppColors.danger : Theme.of(context).colorScheme.primary,
               child: Icon(n > 0 ? Icons.notifications_active_outlined : Icons.notifications_none),
             ),
           ),

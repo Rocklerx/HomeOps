@@ -129,11 +129,11 @@ class _GlassPreview extends StatelessWidget {
                 borderRadius: BorderRadius.circular(26),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: const [
-                    Icon(Icons.dashboard, color: AppColors.primary),
-                    Icon(Icons.home_outlined),
-                    Icon(Icons.dns_outlined),
-                    Icon(Icons.apps_outlined),
+                  children: [
+                    Icon(Icons.dashboard, color: Theme.of(context).colorScheme.primary),
+                    const Icon(Icons.home_outlined),
+                    const Icon(Icons.dns_outlined),
+                    const Icon(Icons.apps_outlined),
                   ],
                 ),
               ),

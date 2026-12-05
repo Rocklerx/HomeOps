@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,7 +101,7 @@ class MiniPlayer extends ConsumerWidget {
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
                             Text(
-                              p.output.kind == OutputKind.device ? song.artist : '${song.artist.isEmpty ? '' : '${song.artist} · '}${p.output.name}',
+                              song.artist,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -414,7 +415,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ),
       ]),
       if (p.error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(p.error!, textAlign: TextAlign.center, style: TextStyle(color: theme.colorScheme.error))),
-      if (p.note != null && p.error == null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(p.note!, textAlign: TextAlign.center, style: TextStyle(color: dim, fontSize: 12))),
       SizedBox(height: compact ? 2 : 10),
       Row(children: [
         Icon(Icons.volume_mute, color: dim, size: 18),
@@ -436,11 +436,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       ]),
       const SizedBox(height: 4),
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-        TextButton.icon(
-          onPressed: () => unawaited(showSpeakerPicker(context, music)),
-          icon: Icon(_outputIcon(p.output.kind), color: p.output.kind == OutputKind.device ? dim : theme.colorScheme.primary),
-          label: Text(p.output.name, style: TextStyle(color: p.output.kind == OutputKind.device ? dim : theme.colorScheme.primary)),
-        ),
+        SpeakerButton(music: music, color: dim, activeColor: theme.colorScheme.primary),
         IconButton(
           tooltip: _queue ? 'Hide Up Next' : 'Up Next',
           isSelected: _queue,
@@ -466,12 +462,6 @@ void _openFromPlayer(BuildContext context, ShellController? shell, Widget page) 
     }
   });
 }
-
-IconData _outputIcon(OutputKind k) => switch (k) {
-      OutputKind.device => Icons.phone_iphone,
-      OutputKind.speaker => Icons.speaker_group_outlined,
-      OutputKind.echoBluetooth => Icons.bluetooth_audio,
-    };
 
 class _UpNext extends StatelessWidget {
   const _UpNext({required this.music, required this.state});
@@ -520,110 +510,89 @@ class _UpNext extends StatelessWidget {
   }
 }
 
-/// Where the music plays: this device, an Apple TV or another speaker in
-/// Home Assistant, or an Echo by Bluetooth.
-Future<void> showSpeakerPicker(BuildContext context, MusicService music) => showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => _SpeakerPicker(music: music),
-    );
-
-class _SpeakerPicker extends StatefulWidget {
-  const _SpeakerPicker({required this.music});
+/// The speaker button (1.7.0, owner: "route it just like the native player
+/// do"): opens the system's own choice of speakers (AirPlay and Bluetooth on
+/// the iPhone, the output switcher on Android, the sound settings on
+/// Windows) and shows where the sound goes now.
+class SpeakerButton extends StatefulWidget {
+  const SpeakerButton({super.key, required this.music, required this.color, required this.activeColor});
   final MusicService music;
+  final Color color;
+  final Color activeColor;
 
   @override
-  State<_SpeakerPicker> createState() => _SpeakerPickerState();
+  State<SpeakerButton> createState() => _SpeakerButtonState();
 }
 
-class _SpeakerPickerState extends State<_SpeakerPicker> {
-  String? _busy;
-  String? _error;
+class _SpeakerButtonState extends State<SpeakerButton> with WidgetsBindingObserver {
+  String? _route;
+  Timer? _tick;
 
-  Future<void> _pick(MusicOutput o) async {
-    final m = widget.music;
-    if (o.kind == OutputKind.echoBluetooth && m.echoBluetoothName(o.id) == null) {
-      final name = await _askBluetoothName(o);
-      if (name == null) return;
-      m.setEchoBluetoothName(o.id, name);
-    }
-    setState(() {
-      _busy = o.id;
-      _error = null;
-    });
-    final err = await m.setOutput(o);
-    if (!mounted) return;
-    setState(() {
-      _busy = null;
-      _error = err;
-    });
-    if (err == null) Navigator.of(context).pop();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refresh());
+    // The picker is the system's: look again now and then (a Bluetooth
+    // speaker may also connect by itself).
+    _tick = Timer.periodic(const Duration(seconds: 4), (_) => unawaited(_refresh()));
   }
 
-  Future<String?> _askBluetoothName(MusicOutput o) async {
-    final choices = widget.music.echoBluetoothChoices(o.id);
-    return showDialog<String>(
-      context: context,
-      builder: (c) => SimpleDialog(
-        title: Text('This device on ${o.name}'),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text(
-              choices.isEmpty
-                  ? 'The Echo knows no Bluetooth devices yet. Pair this device with the Echo once (in the Alexa app: Devices → the Echo → Bluetooth devices → Pair a new device), then try again.'
-                  : 'Echos cannot play a link, so HomeOps plays here and the Echo plays it by Bluetooth. Which of these is this device? (Pair it in the Alexa app first if it is not listed.)',
-            ),
-          ),
-          for (final n in choices) SimpleDialogOption(onPressed: () => Navigator.of(c).pop(n), child: Text(n)),
-        ],
-      ),
-    );
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final r = await widget.music.speakerName();
+    if (mounted && r != _route) setState(() => _route = r);
+  }
+
+  Future<void> _open() async {
+    final shown = await widget.music.showSpeakers();
+    if (!mounted) return;
+    if (!shown) {
+      // A dialog: a message bar would sit behind the full player.
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Speakers'),
+          content: Text(kIsWeb
+              ? 'The browser plays through the speaker this device uses: pick it in the device\'s own sound settings.'
+              : 'This device has no speaker picker: pick the speaker in its sound settings.'),
+          actions: [TextButton(onPressed: () => Navigator.of(c).pop(), child: const Text('OK'))],
+        ),
+      );
+      if (!mounted) return;
+    }
+    // The choice is made in the system's own window.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    await _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    final m = widget.music;
-    final outs = m.outputs();
-    final current = m.player.value.output;
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Play on', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          for (final o in outs)
-            ListTile(
-              leading: Icon(_outputIcon(o.kind)),
-              title: Text(o.name),
-              subtitle: Text(switch (o.kind) {
-                OutputKind.device => 'Here',
-                OutputKind.speaker => 'Through Home Assistant',
-                OutputKind.echoBluetooth => m.echoBluetoothName(o.id) == null ? 'By Bluetooth from this device (set up once)' : 'By Bluetooth from "${m.echoBluetoothName(o.id)}"',
-              }),
-              trailing: _busy == o.id
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : (o == current ? Icon(Icons.check_circle, color: theme.colorScheme.primary) : null),
-              onTap: _busy != null ? null : () => unawaited(_pick(o)),
-              onLongPress: o.kind == OutputKind.echoBluetooth
-                  ? () async {
-                      final name = await _askBluetoothName(o);
-                      if (name != null) {
-                        m.setEchoBluetoothName(o.id, name);
-                        setState(() {});
-                      }
-                    }
-                  : null,
-            ),
-          if (outs.length == 1)
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text('Speakers come from Home Assistant: connect it on the Home page, and pick your Echos and Apple TV there.', style: theme.textTheme.bodySmall),
-            ),
-          if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
-        ]),
+    final elsewhere = _route != null;
+    final apple = defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS;
+    final c = elsewhere ? widget.activeColor : widget.color;
+    return Semantics(
+      button: true,
+      label: 'Speaker: ${_route ?? 'this device'}. Opens the system\'s choice of speakers.',
+      excludeSemantics: true,
+      child: TextButton.icon(
+        onPressed: () => unawaited(_open()),
+        icon: Icon(apple ? Icons.airplay : (elsewhere ? Icons.speaker_group : Icons.speaker_group_outlined), color: c),
+        label: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: Text(_route ?? 'This device', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c)),
+        ),
       ),
     );
   }

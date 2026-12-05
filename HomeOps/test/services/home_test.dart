@@ -60,6 +60,7 @@ void main() {
       tvStepTimeout: const Duration(milliseconds: 400),
       tvSettle: const Duration(milliseconds: 20),
       tvLaunchWait: const Duration(milliseconds: 30),
+      tvAfterKeyWait: const Duration(milliseconds: 120),
     );
   });
 
@@ -580,10 +581,65 @@ void main() {
     });
 
     test('a recorded way with other keys is not used', () {
-      shared.set('appletv.bluetooth.media_player.apple_tv', '["down", "home"]');
+      shared.set('appletv.bluetooth.media_player.apple_tv', '["down", "suspend"]');
       expect(home.tvBluetoothPath('media_player.apple_tv'), isEmpty);
-      home.saveTvBluetoothPath('media_player.apple_tv', const ['down', 'suspend']);
-      expect(shared.get('appletv.bluetooth.media_player.apple_tv'), '["down", "home"]', reason: 'refused, unchanged');
+      expect(home.saveTvBluetoothPath('media_player.apple_tv', const ['down', 'suspend']), contains('suspend'));
+      expect(shared.get('appletv.bluetooth.media_player.apple_tv'), '["down", "suspend"]', reason: 'refused, unchanged');
+    });
+
+    // 1.7.0 (owner): "home button is not getting recorded, and after few
+    // record again now when i save a new record its not getting saved and
+    // old record remains, there is no way to delete the recorded way".
+    test('the way keeps Home, long ways are saved or refused with a reason, Reset deletes it', () {
+      const id = 'media_player.apple_tv';
+      expect(home.saveTvBluetoothPath(id, const ['down', 'home', 'top_menu', 'select']), isNull);
+      expect(home.tvBluetoothPath(id), ['down', 'home', 'top_menu', 'select']);
+      // 1.6.0 dropped ways of more than 30 steps without a word.
+      final long = [for (var i = 0; i < 45; i++) i.isEven ? 'down' : 'up'];
+      expect(home.saveTvBluetoothPath(id, long), isNull);
+      expect(home.tvBluetoothPath(id), long);
+      final tooLong = List.filled(HomeService.maxPathSteps + 1, 'down');
+      expect(home.saveTvBluetoothPath(id, tooLong), contains('at most'));
+      expect(home.tvBluetoothPath(id), long, reason: 'the saved way stays, and the owner is told why');
+      expect(home.saveTvBluetoothPath(id, const []), isNotNull);
+      home.resetTvBluetoothPath(id);
+      expect(home.tvBluetoothPath(id), isEmpty);
+      expect(shared.get('appletv.bluetooth.$id'), '[]', reason: 'synced to the other devices as "no way"');
+    });
+
+    // 1.7.0 (owner): "add a 1sec wait after each 1.ok, 2.home and 3.back
+    // button since the UI is still getting loaded".
+    test('playback pauses after every OK, Home and Back', () async {
+      await connect();
+      ha.silentApps.add('Settings');
+      ha.put('media_player.apple_tv', 'idle');
+      await _until(() => home.entity('media_player.apple_tv')!.state == 'idle');
+      const way = ['down', 'select', 'down', 'home', 'menu', 'down', 'down'];
+      expect(HomeService.tvPathPieces(way), [
+        ['down', 'select'],
+        ['down', 'home'],
+        ['menu'],
+        ['down', 'down'],
+      ]);
+      expect(home.saveTvBluetoothPath('media_player.apple_tv', way), isNull);
+      final calls = ha.calls.length;
+      final watch = Stopwatch()..start();
+      final r = await home.openTvBluetooth('media_player.apple_tv');
+      watch.stop();
+      expect(r.outcome, OpOutcome.sent, reason: r.message);
+      final cmds = [
+        for (final c in ha.calls.skip(calls))
+          if (c['service'] == 'send_command') (c['service_data']! as Map)['command'],
+      ];
+      expect(cmds, [
+        'up', // the 12 Ups to the top of Settings (one command)
+        ['down', 'select'],
+        ['down', 'home'],
+        'menu',
+        ['down', 'down'],
+      ]);
+      // Three pauses (after OK, Home, Back; none after the last piece).
+      expect(watch.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 3 * 120)));
     });
   });
 

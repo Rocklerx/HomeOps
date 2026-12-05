@@ -226,12 +226,25 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('OK'));
     await tester.pump();
-    expect(find.text('Steps: ↓ OK'), findsOneWidget);
+    // 1.7.0: TV / Home is recorded too.
+    await tester.ensureVisible(find.byTooltip('TV / Home'));
+    await tester.tap(find.byTooltip('TV / Home'));
+    await tester.pump();
+    expect(find.text('Steps: ↓ OK Home'), findsOneWidget);
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await settle(tester);
-    expect(s.home.tvBluetoothPath('media_player.apple_tv'), ['down', 'select']);
+    expect(s.home.tvBluetoothPath('media_player.apple_tv'), ['down', 'select', 'home']);
     expect(find.text('Open Bluetooth settings'), findsOneWidget);
+    // 1.7.0: Reset deletes the way (after asking).
+    await tester.ensureVisible(find.text('Reset'));
+    await tester.tap(find.text('Reset'));
+    await settle(tester);
+    expect(find.text('Delete the recorded way?'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await settle(tester);
+    expect(s.home.tvBluetoothPath('media_player.apple_tv'), isEmpty);
+    expect(find.text('Record the way'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox.shrink());

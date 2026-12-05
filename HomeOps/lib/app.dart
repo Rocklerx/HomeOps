@@ -111,8 +111,9 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
       debugShowCheckedModeBanner: false,
       navigatorKey: rootNavigatorKey,
       scaffoldMessengerKey: rootMessengerKey,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      // 1.7.0: the look picked in Settings > Display (Neon: as before).
+      theme: buildTheme(Brightness.light, look: AppLook.byKey(settings.look), glow: settings.pageGlow),
+      darkTheme: buildTheme(Brightness.dark, look: AppLook.byKey(settings.look), glow: settings.pageGlow),
       themeMode: switch (settings.themeMode) {
         AppThemeMode.dark => ThemeMode.dark,
         AppThemeMode.light => ThemeMode.light,

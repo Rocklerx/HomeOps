@@ -641,7 +641,7 @@ class _NavItem extends StatelessWidget {
                   isLabelVisible: badge != null && !expanded,
                   label: Text(badge ?? ''),
                   backgroundColor: AppColors.danger,
-                  child: Icon(selected ? section.selectedIcon : section.icon, size: 20, color: selected ? AppColors.primary : fg),
+                  child: Icon(selected ? section.selectedIcon : section.icon, size: 20, color: selected ? theme.colorScheme.primary : fg),
                 ),
                 if (expanded) ...[
                   const SizedBox(width: 12),
@@ -721,7 +721,7 @@ class _MorePage extends StatelessWidget {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(s.icon, size: 28, color: AppColors.primary),
+                            Icon(s.icon, size: 28, color: theme.colorScheme.primary),
                             const SizedBox(height: 8),
                             Text(s.label, style: theme.textTheme.labelLarge),
                           ],
@@ -733,7 +733,7 @@ class _MorePage extends StatelessWidget {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.medication_outlined, size: 28, color: AppColors.primary),
+                            Icon(Icons.medication_outlined, size: 28, color: theme.colorScheme.primary),
                             const SizedBox(height: 8),
                             Text('Medicines', style: theme.textTheme.labelLarge),
                           ],

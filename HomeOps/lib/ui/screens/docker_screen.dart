@@ -505,7 +505,7 @@ class _ContainerTile extends StatelessWidget {
               if (link != null)
                 IconButton(
                   tooltip: 'Open ${link!.label} in the browser',
-                  icon: const Icon(Icons.open_in_new, color: AppColors.primary),
+                  icon: Icon(Icons.open_in_new, color: Theme.of(context).colorScheme.primary),
                   onPressed: () => onOpen(link!),
                 ),
               if (!c.isRunning)

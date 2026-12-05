@@ -43,6 +43,8 @@ class AppSettings {
     this.todayCard = true,
     this.clockWidgets = true,
     this.use24h = false,
+    this.look = 'neon',
+    this.pageGlow = true,
   });
 
   /// Colour mode of the whole app (`Phosphor` name in ui/neon/neon.dart):
@@ -78,6 +80,12 @@ class AppSettings {
   /// Times on a 24-hour clock; off = 12-hour ("9:41 PM", the default since
   /// 1.5.0).
   final bool use24h;
+
+  /// 1.7.0: the look of the app (ui/looks.dart; 'neon' = the look since 1.0).
+  final String look;
+
+  /// 1.7.0: the look's soft light behind the pages.
+  final bool pageGlow;
 
   final AppThemeMode themeMode;
 
@@ -141,10 +149,14 @@ class AppSettings {
     bool? todayCard,
     bool? clockWidgets,
     bool? use24h,
+    String? look,
+    bool? pageGlow,
   }) =>
       AppSettings(
         clockWidgets: clockWidgets ?? this.clockWidgets,
         use24h: use24h ?? this.use24h,
+        look: look ?? this.look,
+        pageGlow: pageGlow ?? this.pageGlow,
         phosphor: phosphor ?? this.phosphor,
         launcherHidden: launcherHidden ?? this.launcherHidden,
         medicationCard: medicationCard ?? this.medicationCard,
@@ -223,8 +235,13 @@ class AppSettings {
       todayCard: (m['todayCard'] ?? '${d.todayCard}') == 'true',
       clockWidgets: (m['clockWidgets'] ?? '${d.clockWidgets}') == 'true',
       use24h: (m['use24h'] ?? '${d.use24h}') == 'true',
+      look: lookKeys.contains(m['look']) ? m['look']! : d.look,
+      pageGlow: (m['pageGlow'] ?? '${d.pageGlow}') == 'true',
     );
   }
+
+  /// The looks of ui/looks.dart (listed here: the data layer has no UI).
+  static const lookKeys = {'neon', 'midnight', 'graphite', 'black', 'ocean', 'sunset', 'forest', 'lavender', 'rose'};
 
   static List<String> _list(String? v) {
     if (v == null || v.isEmpty) return const [];
@@ -267,6 +284,8 @@ class AppSettings {
         'todayCard': '$todayCard',
         'clockWidgets': '$clockWidgets',
         'use24h': '$use24h',
+        'look': look,
+        'pageGlow': '$pageGlow',
       };
 
   static AppSettings load(SettingsRepository repo) => AppSettings.fromMap(repo.all());

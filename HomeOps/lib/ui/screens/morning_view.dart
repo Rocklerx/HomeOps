@@ -83,7 +83,7 @@ class MorningViewScreen extends ConsumerWidget {
           NeonCard(
             title: 'Calendar',
             icon: Icons.event_outlined,
-            color: AppColors.primary,
+            color: Theme.of(context).colorScheme.primary,
             tint: 0.04,
             child: !g.calendarConnected
                 ? Text('Not connected. Settings → Accounts → Google Calendar and Tasks.', style: Neon.muted(context, size: 13))

@@ -47,6 +47,7 @@ import 'monitoring/disk_meters.dart';
 import 'monitoring/monitor_service.dart';
 import 'music/audio_out.dart';
 import 'music/music_service.dart';
+import 'app_icon.dart';
 import 'web/web_access.dart';
 import 'storage/drive_service.dart';
 import 'sync/google_auth.dart';
@@ -205,23 +206,18 @@ class AppServices {
     );
     google = GoogleDataService(db: db, settings: settingsRepo, auth: googleAuth, client: googleClient);
     health = HealthService(shared: shared, settings: settingsRepo, meds: medications);
+    // 1.7.0: on Android and the iPhone the system's own player plays the
+    // queue (its media session keeps HomeOps running, with the song on the
+    // lock screen and in the notification), so no notification of HomeOps'
+    // own is held for the music any more.
     music = MusicService(
       shared: shared,
       local: settingsRepo,
       secrets: secrets,
-      home: home,
       audio: audioOut,
       httpClient: musicClient,
       onSecretChanged: () => unawaited(sync.secretChanged()),
-      // Android: HomeOps keeps running while music plays (notification).
-      onPlaying: (t) => unawaited(t == null ? media.launcher.release('music') : media.launcher.hold('music', headline: 'HomeOps is playing music', text: t)),
     );
-    // "Stop" in that notification pauses the music too.
-    final stopStreams = media.launcher.onStopRequested;
-    media.launcher.onStopRequested = () {
-      stopStreams?.call();
-      unawaited(music.pause());
-    };
     web = WebAccessService(this, loadAsset: webAssets, httpClient: musicClient, bindPort: webBindPort);
     // A server or password from another device (sync).
     _musicChanges = db.changes.where((t) => t == 'shared_settings' || t == 'secrets').listen((_) => unawaited(music.reload()));
@@ -370,6 +366,9 @@ class AppServices {
 
   /// 1.6.0: the music server (Navidrome) and the player.
   late final MusicService music;
+
+  /// 1.7.0: the app icon on this device's home screen.
+  final AppIconService appIcon = AppIconService();
 
   /// 1.6.0: HomeOps Web (Windows; through Tailscale Serve).
   late final WebAccessService web;
@@ -596,6 +595,7 @@ class AppServices {
     unawaited(_musicChanges?.cancel());
     web.dispose();
     music.dispose();
+    appIcon.dispose();
     home.dispose();
     users.dispose();
     db.close();

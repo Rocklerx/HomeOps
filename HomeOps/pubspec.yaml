@@ -51,6 +51,11 @@ dependencies:
   timezone: ^0.11.2
   workmanager: ^0.10.10
   audioplayers: ^6.8.1
+  # 1.7.0 music: the system's own player holds the queue (ExoPlayer,
+  # AVQueuePlayer), with the lock screen and notification controls.
+  just_audio: ^0.10.6
+  audio_service: ^0.18.19
+  audio_session: ^0.2.4
 
 dev_dependencies:
   flutter_test:
@@ -67,6 +72,8 @@ flutter:
     - assets/fonts/Michroma-OFL.txt
     - assets/fonts/Inter-OFL.txt
     - assets/images/
+    # 1.7.0: the previews of the ten app icons (tool/make_icon_set.py).
+    - assets/icons/
     # 1.6.0 HomeOps Web: the page the Windows app serves (Tailscale Serve).
     - assets/web/
   fonts:

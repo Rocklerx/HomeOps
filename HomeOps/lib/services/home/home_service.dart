@@ -121,6 +121,7 @@ class HomeService {
     this.tvStepTimeout = const Duration(milliseconds: 1500),
     this.tvSettle = const Duration(milliseconds: 700),
     this.tvLaunchWait = const Duration(milliseconds: 2500),
+    this.tvAfterKeyWait = const Duration(seconds: 1),
     this.onTokenChanged,
   })  : _db = db,
         _secrets = secrets,
@@ -149,6 +150,9 @@ class HomeService {
   /// open Settings, before keys go to it (it does not report when it is in
   /// front).
   final Duration tvLaunchWait;
+
+  /// The Bluetooth shortcut (1.7.0): the pause after OK, Home and Back.
+  final Duration tvAfterKeyWait;
 
   /// Called after the token was changed here (sync sends it on).
   final void Function()? onTokenChanged;
@@ -733,8 +737,20 @@ class HomeService {
   /// Keys that can be held (hold_secs).
   static const holdKeys = {'up', 'down', 'left', 'right', 'select', 'menu', 'home'};
 
-  /// Keys a recorded Bluetooth path may use.
-  static const pathKeys = {'up', 'down', 'left', 'right', 'select', 'menu'};
+  /// Keys a recorded Bluetooth path may use (1.7.0: also TV / Home and Top
+  /// menu; owner: "home button is not getting recorded").
+  static const pathKeys = {'up', 'down', 'left', 'right', 'select', 'menu', 'home', 'top_menu'};
+
+  /// After these keys the Apple TV opens or closes a page and shows its
+  /// animation: playback waits [tvAfterKeyWait] before the next key (1.7.0,
+  /// owner: "add a 1sec wait after each ok, home and back button since the
+  /// UI is still getting loaded and the next actions gets missed").
+  static const pageKeys = {'select', 'menu', 'home', 'top_menu'};
+
+  /// The longest way that is kept (1.6.0 refused more than 30 steps without
+  /// saying so: the old way stayed, "after few record again ... its not
+  /// getting saved and old record remains").
+  static const maxPathSteps = 80;
 
   /// tvOS Settings.
   static const tvSettingsApp = 'com.apple.TVSettings';
@@ -791,17 +807,44 @@ class HomeService {
     try {
       final v = jsonDecode(_shared.get('appletv.bluetooth.$entityId') ?? '[]');
       final keys = v is List ? [for (final k in v) '$k'] : const <String>[];
-      return keys.every(pathKeys.contains) && keys.length <= 30 ? keys : const [];
+      return keys.every(pathKeys.contains) && keys.length <= maxPathSteps ? keys : const [];
     } catch (_) {
       return const [];
     }
   }
 
-  /// Saves [keys] (an empty list forgets the way).
-  void saveTvBluetoothPath(String entityId, List<String> keys) {
-    if (!keys.every(pathKeys.contains) || keys.length > 30) return;
+  /// Saves [keys] as the way; null when saved, else why not (nothing is
+  /// changed then).
+  String? saveTvBluetoothPath(String entityId, List<String> keys) {
+    if (keys.isEmpty) return 'No steps recorded.';
+    final bad = [for (final k in keys) if (!pathKeys.contains(k)) k];
+    if (bad.isNotEmpty) return 'Not a key for the way: ${bad.toSet().join(', ')}';
+    if (keys.length > maxPathSteps) return 'The way has ${keys.length} steps; at most $maxPathSteps are kept. Undo some steps or start again.';
     _shared.set('appletv.bluetooth.$entityId', jsonEncode(keys));
     _bump();
+    return null;
+  }
+
+  /// Deletes the recorded way (1.7.0 "Reset"; on all devices).
+  void resetTvBluetoothPath(String entityId) {
+    _shared.set('appletv.bluetooth.$entityId', '[]');
+    _bump();
+  }
+
+  /// [path] in pieces that end with a key that opens or closes a page
+  /// ([pageKeys]); playback waits after each piece.
+  static List<List<String>> tvPathPieces(List<String> path) {
+    final out = <List<String>>[];
+    var cur = <String>[];
+    for (final k in path) {
+      cur.add(k);
+      if (pageKeys.contains(k)) {
+        out.add(cur);
+        cur = <String>[];
+      }
+    }
+    if (cur.isNotEmpty) out.add(cur);
+    return out;
   }
 
   /// Rows Up that reach the first row of the Settings list from any row.
@@ -874,7 +917,14 @@ class HomeService {
     _bump();
     try {
       await Future<void>.delayed(tvSettle);
-      await c.callService('remote', 'send_command', entityId: remoteFor(entityId), data: {'command': path, 'delay_secs': 0.6});
+      // 1.7.0: a pause after every OK, Home and Back, while the Apple TV
+      // opens the next page (keys sent during its animation were lost).
+      final pieces = tvPathPieces(path);
+      for (var i = 0; i < pieces.length; i++) {
+        final p = pieces[i];
+        await c.callService('remote', 'send_command', entityId: remoteFor(entityId), data: {'command': p.length == 1 ? p.single : p, 'delay_secs': 0.6});
+        if (i < pieces.length - 1 && pageKeys.contains(p.last)) await Future<void>.delayed(tvAfterKeyWait);
+      }
     } on HaException catch (x) {
       return _finish(entityId, OpResult.failed(x.message));
     }

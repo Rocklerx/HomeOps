@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/connection.dart';
+import 'looks.dart';
+
+export 'looks.dart' show AppLook, LookGlow, LookGlowBackground;
 
 /// Interface font family. Apple systems use their own system font (San
 /// Francisco, SF Pro). Apple's font licence allows SF only there, so Windows
@@ -112,26 +115,30 @@ class StatusStyle {
       };
 }
 
-ThemeData buildTheme(Brightness brightness) {
+/// The theme of [look] (1.7.0; [AppLook.neon] gives the theme of 1.0 to
+/// 1.6.0 unchanged). [glow]: the look's soft light behind the pages.
+ThemeData buildTheme(Brightness brightness, {AppLook look = AppLook.neon, bool glow = true}) {
   final dark = brightness == Brightness.dark;
-  final base = ColorScheme.fromSeed(seedColor: AppColors.primary, brightness: brightness);
+  final c = look.of(brightness);
+  final base = ColorScheme.fromSeed(seedColor: c.primary, brightness: brightness);
   final scheme = base.copyWith(
-    primary: AppColors.primary,
-    onPrimary: Colors.white,
-    secondary: AppColors.teal,
-    tertiary: AppColors.violet,
+    primary: c.primary,
+    onPrimary: c.onPrimary,
+    secondary: c.secondary,
+    tertiary: c.tertiary,
     error: AppColors.danger,
-    surface: dark ? AppColors.surface : AppColors.lightSurface,
-    onSurface: dark ? AppColors.text : const Color(0xFF0F172A),
-    onSurfaceVariant: dark ? AppColors.textMuted : const Color(0xFF5B6476),
-    surfaceContainerLowest: dark ? AppColors.bg : AppColors.lightBg,
-    surfaceContainerLow: dark ? const Color(0xFF0F141E) : const Color(0xFFF8FAFC),
-    surfaceContainer: dark ? AppColors.surface : AppColors.lightSurface,
-    surfaceContainerHigh: dark ? AppColors.surfaceHigh : const Color(0xFFF1F4F9),
-    surfaceContainerHighest: dark ? AppColors.surfaceHighest : const Color(0xFFE8EDF5),
-    outline: dark ? const Color(0xFF3A4558) : const Color(0xFFC3CBD8),
-    outlineVariant: dark ? AppColors.border : AppColors.lightBorder,
+    surface: c.surface,
+    onSurface: c.text,
+    onSurfaceVariant: c.textMuted,
+    surfaceContainerLowest: c.bg,
+    surfaceContainerLow: c.low,
+    surfaceContainer: c.surface,
+    surfaceContainerHigh: c.high,
+    surfaceContainerHighest: c.highest,
+    outline: c.outline,
+    outlineVariant: c.outlineVariant,
   );
+  final lookGlow = look.glow;
   // The platform's typography gives the Apple system font on iOS/macOS; the
   // sizes come from the Material 3 scale, the spacing from [uiTracking].
   final typography = Typography.material2021(platform: defaultTargetPlatform);
@@ -149,6 +156,10 @@ ThemeData buildTheme(Brightness brightness) {
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
+    extensions: [
+      if (glow && lookGlow != null)
+        LookGlow(primary: lookGlow.withValues(alpha: dark ? 0.20 : 0.12), secondary: c.secondary.withValues(alpha: dark ? 0.10 : 0.07)),
+    ],
     typography: typography,
     fontFamily: family,
     scaffoldBackgroundColor: scheme.surfaceContainerLowest,
@@ -166,7 +177,7 @@ ThemeData buildTheme(Brightness brightness) {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: dark ? BorderRadius.circular(10) : radius,
-        side: BorderSide(color: dark ? const Color(0xFF2A2F37) : scheme.outlineVariant),
+        side: BorderSide(color: c.cardBorder),
       ),
     ),
     appBarTheme: AppBarTheme(
@@ -179,10 +190,10 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? AppColors.surfaceHigh : const Color(0xFFF8FAFC),
+      fillColor: c.inputFill,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: scheme.outlineVariant)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: scheme.outlineVariant)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.primary, width: 1.5)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.primary, width: 1.5)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       isDense: true,
     ),
@@ -224,14 +235,14 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: scheme.surfaceContainer,
-      indicatorColor: AppColors.primary.withValues(alpha: 0.18),
+      indicatorColor: c.primary.withValues(alpha: 0.18),
       height: 68,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
     ),
     tabBarTheme: TabBarThemeData(
       labelColor: scheme.onSurface,
       unselectedLabelColor: scheme.onSurfaceVariant,
-      indicatorColor: AppColors.primary,
+      indicatorColor: c.primary,
       dividerColor: scheme.outlineVariant,
       tabAlignment: TabAlignment.start,
     ),

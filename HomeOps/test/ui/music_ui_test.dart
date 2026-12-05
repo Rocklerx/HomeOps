@@ -97,14 +97,24 @@ void main() {
     expect(find.text('Nothing after this song.'), findsOneWidget);
     await tester.tap(find.descendant(of: player, matching: find.byTooltip('Hide Up Next')));
     await _settle(tester);
-    // The speakers (Home Assistant not connected: only this device).
+    // 1.7.0: the speaker button opens the system's own choice of speakers
+    // and then shows where the sound goes.
+    audio.route = 'Kitchen speaker';
     await tester.tap(find.descendant(of: player, matching: find.text('This device')));
+    await _settle(tester, frames: 12);
+    expect(audio.calls.last, 'speakers');
+    expect(find.descendant(of: player, matching: find.text('Kitchen speaker')), findsOneWidget);
+    // A device without a picker says where to choose.
+    audio
+      ..hasRoutePicker = false
+      ..route = null;
+    await tester.tap(find.descendant(of: player, matching: find.text('Kitchen speaker')));
     await _settle(tester);
-    expect(find.text('Play on'), findsOneWidget);
-    expect(find.textContaining('Speakers come from Home Assistant'), findsOneWidget);
-    await tester.tapAt(const Offset(200, 40));
-    await _settle(tester);
-    expect(find.text('Play on'), findsNothing, reason: 'the speaker list closed');
+    expect(find.textContaining('has no speaker picker'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'OK'));
+    await _settle(tester, frames: 12);
+    expect(find.textContaining('has no speaker picker'), findsNothing);
+    expect(find.descendant(of: player, matching: find.text('This device')), findsOneWidget);
     // Swipe down closes the player.
     await tester.drag(find.descendant(of: player, matching: find.text('Third Song')), const Offset(0, 300));
     await _settle(tester);

@@ -14,7 +14,9 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/key_dialogs.dart';
 import '../widgets/page.dart';
+import 'app_icon_picker.dart';
 import 'glass_settings.dart';
+import 'look_picker.dart';
 import 'layout_settings.dart';
 import 'google_data_panel.dart';
 import 'home_settings_screen.dart';
@@ -109,6 +111,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           selected: {s.themeMode},
           onSelectionChanged: (v) => save(s.copyWith(themeMode: v.first)),
         ),
+        // 1.7.0 (owner: "make more UI look an appearances for the app").
+        const SizedBox(height: 14),
+        Text('Look', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Text(
+          'The colours of the pages and the accent colour, in dark and in light. Neon is the look since 1.0.',
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        LookPicker(selected: s.look, onPicked: (k) => save(s.copyWith(look: k))),
+        if (AppLook.byKey(s.look).glow != null)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Soft light behind the pages'),
+            subtitle: const Text('A glow in the look\'s colours behind the cards.'),
+            value: s.pageGlow,
+            onChanged: (v) => save(s.copyWith(pageGlow: v)),
+          ),
         const SizedBox(height: 14),
         Text('Colour mode', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
@@ -133,6 +153,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         const SizedBox(height: 16),
         GlassSettings(settings: s, onChanged: save),
       ]),
+      // 1.7.0: the icon of the home screen (each device its own).
+      section('App icon', Icons.apps_outlined, const [AppIconPicker()], subtitle: 'The HomeOps icon on this device\'s home screen'),
       section('Start page', Icons.dashboard_outlined, [
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

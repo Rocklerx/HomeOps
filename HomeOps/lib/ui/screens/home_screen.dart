@@ -122,7 +122,7 @@ class HomeScreen extends ConsumerWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: NeonCard(
-                          color: AppColors.primary,
+                          color: Theme.of(context).colorScheme.primary,
                           tint: 0.03,
                           padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

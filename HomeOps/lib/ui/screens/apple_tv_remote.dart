@@ -11,6 +11,7 @@ import '../../services/home/home_service.dart';
 import '../../state/providers.dart';
 import '../neon/neon.dart';
 import '../theme.dart';
+import '../widgets/common.dart' show confirmAction;
 import '../widgets/op_line.dart';
 
 /// "1:02:03" / "4:05" for [seconds].
@@ -363,8 +364,25 @@ class _AppleTvRemoteState extends ConsumerState<AppleTvRemote> {
                 onStartHere: () => setState(() => _recording = []),
                 onCancel: () => setState(() => _recording = null),
                 onSave: () {
-                  home.saveTvBluetoothPath(_id, _recording!);
-                  setState(() => _recording = null);
+                  // 1.7.0: a way that cannot be saved stays in the recorder
+                  // with the reason (1.6.0 dropped it and kept the old one).
+                  final why = home.saveTvBluetoothPath(_id, _recording!);
+                  setState(() {
+                    _error = why;
+                    if (why == null) _recording = null;
+                  });
+                },
+                onReset: () async {
+                  final ok = await confirmAction(
+                    context,
+                    title: 'Delete the recorded way?',
+                    message: 'The Bluetooth button goes until you record the way again (on all your devices).',
+                    confirmLabel: 'Delete',
+                    destructive: true,
+                  );
+                  if (!ok || !mounted) return;
+                  home.resetTvBluetoothPath(_id);
+                  setState(() => _error = null);
                 },
               ),
             ]),
@@ -375,7 +393,7 @@ class _AppleTvRemoteState extends ConsumerState<AppleTvRemote> {
   }
 }
 
-const _keyNames = {'up': '↑', 'down': '↓', 'left': '←', 'right': '→', 'select': 'OK', 'menu': 'Back'};
+const _keyNames = {'up': '↑', 'down': '↓', 'left': '←', 'right': '→', 'select': 'OK', 'menu': 'Back', 'home': 'Home', 'top_menu': 'Top menu'};
 
 /// The steps of a way in arrows: "↓ ↓ OK ↓ OK".
 String pathText(List<String> keys) => keys.map((k) => _keyNames[k] ?? k).join(' ');
@@ -392,6 +410,7 @@ class _BluetoothSection extends StatelessWidget {
     required this.onStartHere,
     required this.onCancel,
     required this.onSave,
+    required this.onReset,
   });
   final List<String> path;
   final List<String>? recording;
@@ -405,6 +424,9 @@ class _BluetoothSection extends StatelessWidget {
   final VoidCallback onStartHere;
   final VoidCallback onCancel;
   final VoidCallback onSave;
+
+  /// Deletes the recorded way (1.7.0).
+  final VoidCallback onReset;
 
   @override
   Widget build(BuildContext context) {
@@ -432,7 +454,8 @@ class _BluetoothSection extends StatelessWidget {
         // 1.6.0 (owner): only two moves before recording; he records the rest.
         Text(
           'Recording. HomeOps opened Settings and moved to the top, nothing else. Now do every step yourself with the arrows, '
-          'OK and Back above, as you would with the Apple remote (for example Remotes and Devices, then Bluetooth). Then press Save.',
+          'OK, Back and TV / Home above, as you would with the Apple remote (for example Remotes and Devices, then Bluetooth). '
+          'Then press Save. When the way plays, HomeOps waits a second after every OK, Back and Home.',
           style: const TextStyle(fontSize: 13),
         ),
         const SizedBox(height: 4),
@@ -474,6 +497,7 @@ class _BluetoothSection extends StatelessWidget {
       Wrap(spacing: 8, runSpacing: 6, children: [
         FilledButton.icon(onPressed: enabled ? onOpen : null, icon: const Icon(Icons.bluetooth_searching, size: 18), label: const Text('Open Bluetooth settings')),
         TextButton(onPressed: enabled ? onRecord : null, child: const Text('Record again')),
+        TextButton.icon(onPressed: onReset, icon: const Icon(Icons.delete_outline, size: 18), label: const Text('Reset')),
       ]),
     ]);
   }

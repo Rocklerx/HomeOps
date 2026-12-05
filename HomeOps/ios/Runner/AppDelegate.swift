@@ -1,3 +1,5 @@
+import AVFoundation
+import AVKit
 import Flutter
 import HealthKit
 import UIKit
@@ -15,6 +17,127 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HomeOpsHealth") {
       HomeOpsHealth.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HomeOpsRoute") {
+      HomeOpsRoute.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HomeOpsIcon") {
+      HomeOpsIcon.register(with: registrar)
+    }
+  }
+}
+
+/// 1.7.0 app icons (Settings > Display > App icon): the iPhone's alternate
+/// icons, the asset catalog's AppIcon-<Name> sets (Classic is AppIcon
+/// itself). Channel "homeops/icon"; iOS confirms a change with its own
+/// message.
+final class HomeOpsIcon: NSObject, FlutterPlugin {
+  private static let prefix = "AppIcon-"
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "homeops/icon", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(HomeOpsIcon(), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "current":
+      DispatchQueue.main.async {
+        guard let name = UIApplication.shared.alternateIconName, name.hasPrefix(HomeOpsIcon.prefix) else {
+          result("Classic")
+          return
+        }
+        result(String(name.dropFirst(HomeOpsIcon.prefix.count)))
+      }
+    case "set":
+      let icon = (call.arguments as? [String: Any])?["name"] as? String ?? "Classic"
+      DispatchQueue.main.async {
+        guard UIApplication.shared.supportsAlternateIcons else {
+          result(FlutterError(code: "icon", message: "This iPhone does not allow other app icons.", details: nil))
+          return
+        }
+        let target: String? = icon == "Classic" ? nil : HomeOpsIcon.prefix + icon
+        if UIApplication.shared.alternateIconName == target {
+          result(true)
+          return
+        }
+        UIApplication.shared.setAlternateIconName(target) { error in
+          DispatchQueue.main.async {
+            if let error = error {
+              result(FlutterError(code: "icon", message: error.localizedDescription, details: nil))
+            } else {
+              result(true)
+            }
+          }
+        }
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+}
+
+/// 1.7.0 music: the speaker button opens the system's own AirPlay and
+/// Bluetooth picker, as other music apps do (owner: "route it just like the
+/// native player do"). Channel "homeops/route".
+final class HomeOpsRoute: NSObject, FlutterPlugin {
+  private var picker: AVRoutePickerView?
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "homeops/route", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(HomeOpsRoute(), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "show":
+      DispatchQueue.main.async { result(self.show()) }
+    case "current":
+      result(current())
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// AVRoutePickerView has no call that opens it, so its own button is
+  /// pressed. The view sits almost invisible near the bottom of the window
+  /// (where HomeOps' speaker button is; an iPad shows the picker beside it)
+  /// and lets every touch through.
+  private func show() -> Bool {
+    guard let window = keyWindow() else { return false }
+    let view = picker ?? AVRoutePickerView()
+    view.frame = CGRect(x: window.bounds.midX - 22, y: window.bounds.maxY - 140, width: 44, height: 44)
+    view.alpha = 0.02
+    view.isUserInteractionEnabled = false
+    if view.superview !== window { window.addSubview(view) }
+    picker = view
+    guard let button = findButton(view) else { return false }
+    button.sendActions(for: .touchUpInside)
+    return true
+  }
+
+  private func keyWindow() -> UIWindow? {
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    return windows.first { $0.isKeyWindow } ?? windows.first
+  }
+
+  private func findButton(_ v: UIView) -> UIButton? {
+    for s in v.subviews {
+      if let b = s as? UIButton { return b }
+      if let b = findButton(s) { return b }
+    }
+    return nil
+  }
+
+  /// Where the sound plays now (AirPlay, Bluetooth, headphones), or nil for
+  /// the iPhone's own speaker.
+  private func current() -> String? {
+    guard let out = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return nil }
+    switch out.portType {
+    case .builtInSpeaker, .builtInReceiver:
+      return nil
+    default:
+      return out.portName.isEmpty ? nil : out.portName
     }
   }
 }

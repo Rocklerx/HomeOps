@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Keeps the notification icon in release builds: it is only referenced by
-     name from Dart, so the resource shrinker cannot see that it is used. -->
+<!-- Keeps the notification icons in release builds: they are only referenced
+     by name from Dart, so the resource shrinker cannot see that they are
+     used (ic_stat_music: the music notification, 1.7.0). -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_homeops" />
+    tools:keep="@drawable/ic_stat_homeops,@drawable/ic_stat_music" />

@@ -626,7 +626,7 @@ class _FileBrowserState extends ConsumerState<FileBrowser> {
                 Container(
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: theme.colorScheme.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
                   child: Row(
                     children: [
                       Text('${selection.length} selected', style: theme.textTheme.labelLarge),
@@ -752,7 +752,7 @@ class _EntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final e = entry;
-    final color = e.isBrowsable ? AppColors.primary : theme.colorScheme.onSurfaceVariant;
+    final color = e.isBrowsable ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant;
     final name = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -772,7 +772,7 @@ class _EntryRow extends StatelessWidget {
     );
     final small = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontFeatures: tabularFigures);
     return Material(
-      color: selected ? AppColors.primary.withValues(alpha: 0.12) : Colors.transparent,
+      color: selected ? theme.colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),

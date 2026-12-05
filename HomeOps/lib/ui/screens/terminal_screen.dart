@@ -571,7 +571,7 @@ class _ExtraKeys extends StatelessWidget {
             button: true,
             label: semantics ?? label,
             child: Material(
-              color: active ? AppColors.primary : theme.colorScheme.surfaceContainerHighest,
+              color: active ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(6),
               child: InkWell(
                 borderRadius: BorderRadius.circular(6),
