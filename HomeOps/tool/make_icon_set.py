@@ -16,9 +16,14 @@ line: homelab + monitoring); "Classic" is the icon since 1.0. Writes:
   iPhone   Assets.xcassets/AppIcon-<Name>.appiconset      (the nine others;
            Classic is AppIcon itself)
   App      assets/icons/<key>.png                         (the previews)
+  Web      web/favicon.png, web/icons/Icon-<px>.png,      (HomeOps Web: the
+           Icon-maskable-<px>.png, apple-touch-icon.png    Classic icon)
+
+"python tool/make_icon_set.py web" writes only the web icons.
 """
 import json
 import os
+import sys
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -218,8 +223,29 @@ def main():
 
         # The preview in Settings.
         save(full(144, icon, rounded=True), os.path.join(ROOT, "assets", "icons", f"{key}.png"))
-    print("ICONS_DONE", len(ICONS), "icons,", count, "Android layers")
+    print("ICONS_DONE", len(ICONS), "icons,", count, "Android layers,", web_icons(), "web icons")
+
+
+def web_icons() -> int:
+    """HomeOps Web (1.7.0): the browser tab, the home screen of a phone or
+    tablet and installed web apps get the Classic icon (a browser cannot
+    switch the icon, so only Classic)."""
+    icon = ICONS[0]
+    web = os.path.join(ROOT, "web")
+    save(full(48, icon, rounded=True), os.path.join(web, "favicon.png"))
+    for px in (192, 512):
+        save(full(px, icon, rounded=True), os.path.join(web, "icons", f"Icon-{px}.png"))
+        # Maskable: full bleed, the mark well inside the 80 % safe circle.
+        bg, fg, _ = adaptive(px, icon)
+        bg.alpha_composite(fg)
+        save(bg.convert("RGB"), os.path.join(web, "icons", f"Icon-maskable-{px}.png"))
+    # iPhone / iPad "Add to Home Screen": opaque and square (iOS rounds it).
+    save(full(180, icon, rounded=False).convert("RGB"), os.path.join(web, "icons", "apple-touch-icon.png"))
+    return 6
 
 
 if __name__ == "__main__":
-    main()
+    if "web" in sys.argv[1:]:
+        print("WEB_ICONS_DONE", web_icons(), "web icons")
+    else:
+        main()

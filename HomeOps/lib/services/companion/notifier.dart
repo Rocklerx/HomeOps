@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path/path.dart' as p;
@@ -97,7 +99,7 @@ class LocalMessageNotifier implements MessageNotifier {
   bool get available => _ready;
 
   Future<void> init() async {
-    if (!Platform.isAndroid) return;
+    if (kIsWeb || !Platform.isAndroid) return;
     try {
       await _plugin.initialize(
         settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_homeops')),

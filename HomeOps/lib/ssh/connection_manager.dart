@@ -435,9 +435,12 @@ class ServerConnection {
     bool privileged = false,
     bool interactive = false,
     int maxBytes = 16 * 1024 * 1024,
+    String? input,
   }) async {
     var wrapped = command;
-    String? stdin;
+    // [input] goes to the command's stdin (never on the command line): the
+    // HomeOps Web settings (1.7.0). Not with a sudo password.
+    String? stdin = input;
     if (privileged && _server.username != 'root') {
       switch (_server.sudoMode) {
         case SudoMode.none:

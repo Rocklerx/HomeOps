@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../webapp/web_site.dart';
 
 /// One Home Assistant entity and its current state, as Home Assistant
 /// reports it.
@@ -188,7 +191,9 @@ typedef HaConnector = Future<HaConnection> Function(Uri base, String token, {Dur
 class HaConnection {
   HaConnection._(this._ws, this.base);
 
-  final WebSocket _ws;
+  /// dart:io's WebSocket in the apps; in HomeOps Web (1.7.0) a browser
+  /// WebSocket through the website's core on C1.
+  final _Wire _ws;
 
   /// Address that answered (http://host:8123).
   final Uri base;
@@ -218,22 +223,39 @@ class HaConnection {
   }
 
   static Future<HaConnection> connect(Uri base, String token, {Duration timeout = const Duration(seconds: 6)}) async {
-    WebSocket ws;
-    try {
-      ws = await WebSocket.connect(websocketUrl(base).toString()).timeout(timeout);
-    } on TimeoutException {
-      throw const HaException('No answer (timed out).');
-    } on SocketException catch (e) {
-      throw HaException('Not reachable (${e.osError?.message ?? e.message}).');
-    } on WebSocketException catch (e) {
-      throw HaException('Not a Home Assistant WebSocket (${e.message}).');
-    } on HandshakeException catch (e) {
-      throw HaException('Secure connection failed (${e.message}).');
-    } on HttpException catch (e) {
-      throw HaException('Unexpected answer (${e.message}).');
+    final _Wire wire;
+    final site = WebSite.current;
+    if (site != null) {
+      // HomeOps Web: Home Assistant's plain ws:// is reached through the core.
+      final ch = site.openSocket(site.viaWs(websocketUrl(base)));
+      try {
+        await ch.ready.timeout(timeout);
+      } on TimeoutException {
+        unawaited(ch.sink.close());
+        throw const HaException('No answer (timed out).');
+      } catch (_) {
+        throw const HaException('The website could not open the connection (signed out? Reload the page).');
+      }
+      wire = _ChannelWire(ch);
+    } else {
+      WebSocket ws;
+      try {
+        ws = await WebSocket.connect(websocketUrl(base).toString()).timeout(timeout);
+      } on TimeoutException {
+        throw const HaException('No answer (timed out).');
+      } on SocketException catch (e) {
+        throw HaException('Not reachable (${e.osError?.message ?? e.message}).');
+      } on WebSocketException catch (e) {
+        throw HaException('Not a Home Assistant WebSocket (${e.message}).');
+      } on HandshakeException catch (e) {
+        throw HaException('Secure connection failed (${e.message}).');
+      } on HttpException catch (e) {
+        throw HaException('Unexpected answer (${e.message}).');
+      }
+      ws.pingInterval = const Duration(seconds: 25);
+      wire = _IoWire(ws);
     }
-    ws.pingInterval = const Duration(seconds: 25);
-    final c = HaConnection._(ws, base);
+    final c = HaConnection._(wire, base);
     try {
       await c._authenticate(token).timeout(timeout);
     } on TimeoutException {
@@ -260,7 +282,12 @@ class HaConnection {
           if (m is Map) _handle(m.cast<String, Object?>(), authed, token);
         }
       },
-      onDone: _closed,
+      onDone: () {
+        _closed();
+        // Closed before the login (HomeOps Web: the core says why).
+        final why = _ws.closeReason;
+        if (!authed.isCompleted) authed.completeError(HaException(why == null || why.isEmpty ? 'Home Assistant closed the connection.' : why));
+      },
       onError: (Object _) => _closed(),
       cancelOnError: true,
     );
@@ -375,4 +402,50 @@ class HaConnection {
     await _states.close();
     await _removed.close();
   }
+}
+
+/// The WebSocket under a [HaConnection].
+abstract class _Wire {
+  StreamSubscription<dynamic> listen(void Function(dynamic data) onData, {void Function()? onDone, Function? onError, bool? cancelOnError});
+  void add(String text);
+  Future<void> close();
+
+  /// Why the other side closed (HomeOps Web: the core's reason).
+  String? get closeReason;
+}
+
+class _IoWire implements _Wire {
+  _IoWire(this._ws);
+  final WebSocket _ws;
+
+  @override
+  StreamSubscription<dynamic> listen(void Function(dynamic data) onData, {void Function()? onDone, Function? onError, bool? cancelOnError}) =>
+      _ws.listen(onData, onDone: onDone, onError: onError, cancelOnError: cancelOnError);
+
+  @override
+  void add(String text) => _ws.add(text);
+
+  @override
+  Future<void> close() => _ws.close();
+
+  @override
+  String? get closeReason => _ws.closeReason;
+}
+
+class _ChannelWire implements _Wire {
+  _ChannelWire(this._ch);
+  final WebSocketChannel _ch;
+
+  @override
+  StreamSubscription<dynamic> listen(void Function(dynamic data) onData, {void Function()? onDone, Function? onError, bool? cancelOnError}) =>
+      _ch.stream.listen(onData, onDone: onDone, onError: onError, cancelOnError: cancelOnError);
+
+  @override
+  void add(String text) => _ch.sink.add(text);
+
+  @override
+  Future<void> close() => _ch.sink.close();
+
+  @override
+  String? get closeReason => _ch.closeReason;
 }

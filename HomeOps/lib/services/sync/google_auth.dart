@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/app_log.dart';
 import '../../data/secret_store.dart';
+import '../../webapp/web_site.dart';
 
 /// Google OAuth client of this build. The values come from the build
 /// (`--dart-define-from-file`, made by scripts\google_defines.ps1 from the
@@ -74,9 +75,21 @@ class GoogleAuth {
     Future<bool> Function(Uri url)? openBrowser,
     this.timeout = const Duration(minutes: 5),
     this.onWaiting,
+    this.webTokens,
+    this.webEmail,
+    String webScopes = '',
   })  : _secrets = secrets,
         _client = client ?? http.Client(),
-        _openBrowser = openBrowser;
+        _openBrowser = openBrowser,
+        _webScopes = webScopes;
+
+  /// HomeOps Web (1.7.0): access tokens come from the website's core, which
+  /// keeps the Google sign-in of the device that connected the website (the
+  /// browser never sees the refresh token).
+  final Future<WebGoogleToken> Function()? webTokens;
+  final String? webEmail;
+  String _webScopes;
+  bool get _web => webTokens != null;
 
   final GoogleOAuthConfig config;
   final SecretStore _secrets;
@@ -110,8 +123,8 @@ class GoogleAuth {
   HttpServer? _pending;
   static final _random = math.Random.secure();
 
-  Future<bool> get isSignedIn async => (await _secrets.read(refreshKey))?.isNotEmpty ?? false;
-  Future<String?> get email => _secrets.read(emailKey);
+  Future<bool> get isSignedIn async => _web || ((await _secrets.read(refreshKey))?.isNotEmpty ?? false);
+  Future<String?> get email async => _web ? webEmail : _secrets.read(emailKey);
 
   /// Cancels a sign-in that is waiting for the browser.
   Future<void> cancel() async {
@@ -122,6 +135,7 @@ class GoogleAuth {
 
   /// Scopes Google granted to this device's sign-in.
   Future<Set<String>> grantedScopes() async {
+    if (_web) return _webScopes.split(' ').where((x) => x.isNotEmpty).toSet();
     final s = await _secrets.read(scopesKey);
     // Sign-ins from before 1.3 did not record them: they had Drive only.
     if (s == null) return await isSignedIn ? {driveScope} : const {};
@@ -134,6 +148,13 @@ class GoogleAuth {
   /// (read only). With [expectEmail] the sign-in must be that account (the
   /// one sync uses); another account is refused and nothing is changed.
   Future<String> signIn({bool calendar = false, String? expectEmail}) async {
+    if (_web) {
+      throw const GoogleAuthException(
+        'HomeOps Web uses the Google account of the app that connected the website. '
+        'To change it, sign in there and connect the website again.',
+        cancelled: true,
+      );
+    }
     final open = _openBrowser;
     if (open == null) throw const GoogleAuthException('No browser available to sign in.');
     await cancel();
@@ -230,6 +251,18 @@ class GoogleAuth {
   Future<String> accessToken({bool forceRefresh = false}) async {
     final t = _accessToken;
     if (!forceRefresh && t != null && _expires != null && DateTime.now().isBefore(_expires!)) return t;
+    final web = webTokens;
+    if (web != null) {
+      try {
+        final g = await web();
+        _accessToken = g.token;
+        _expires = g.expires.subtract(const Duration(seconds: 30));
+        if (g.scopes.isNotEmpty) _webScopes = g.scopes;
+        return g.token;
+      } on WebSiteException catch (e) {
+        throw GoogleAuthException(e.message, needsSignIn: e.needsSignIn || e.signedOut);
+      }
+    }
     final refresh = await _secrets.read(refreshKey);
     if (refresh == null || refresh.isEmpty) throw const GoogleAuthException('Not signed in to Google.', needsSignIn: true);
     try {
@@ -257,6 +290,11 @@ class GoogleAuth {
   }
 
   Future<void> signOut() async {
+    if (_web) {
+      _accessToken = null;
+      _expires = null;
+      return;
+    }
     final refresh = await _secrets.read(refreshKey);
     if (refresh != null) {
       try {

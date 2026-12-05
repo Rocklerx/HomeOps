@@ -134,6 +134,11 @@ class DiscoveryService {
 
   Future<void> scan({bool tailscale = true, bool lan = true, bool mdns = true}) async {
     if (state.value.running) return;
+    if (kIsWeb) {
+      // HomeOps Web (1.7.0): a browser cannot look around the network.
+      state.value = DiscoveryScanState(running: false, lastScan: state.value.lastScan, messages: const ['Finding servers needs the HomeOps app (Windows, Android, iPhone): a browser cannot look around your network.']);
+      return;
+    }
     final messages = <String>[];
     final found = <String, DiscoveredHost>{};
     void add(DiscoveredHost h) {

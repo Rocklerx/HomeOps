@@ -48,11 +48,14 @@ import 'monitoring/monitor_service.dart';
 import 'music/audio_out.dart';
 import 'music/music_service.dart';
 import 'app_icon.dart';
-import 'web/web_access.dart';
+import 'web/web_link_service.dart';
+import '../webapp/relay_socket.dart';
+import '../webapp/web_page.dart';
+import '../webapp/web_site.dart';
 import 'storage/drive_service.dart';
 import 'sync/google_auth.dart';
 import 'sync/sync_engine.dart';
-import '../data/users.dart' show Perm;
+import '../data/users.dart' show AppUser, Perm;
 import 'sync/sync_service.dart';
 import 'systemd/systemd_service.dart';
 import 'users/user_service.dart';
@@ -73,8 +76,7 @@ class AppServices {
     HaConnector? haConnector,
     http.Client? musicClient,
     AudioOut Function()? audioOut,
-    Future<String> Function(String asset)? webAssets,
-    int? webBindPort,
+    this.webSession,
   })  : servers = ServerRepository(db),
         weatherRepo = WeatherRepository(db),
         keys = KeyRepository(db),
@@ -114,12 +116,16 @@ class AppServices {
     activity = ActivityLog(activityRepo);
     credentials = CredentialService(secrets, keys);
     hostKeys = HostKeyVerifier(knownHosts, activity);
+    final site = WebSite.current;
     connections = ConnectionManager(
       servers: servers,
       credentials: credentials,
       verifier: hostKeys,
       activity: activity,
       connectTimeout: () => Duration(seconds: settings.value.connectTimeoutSec),
+      // HomeOps Web (1.7.0): SSH through the website's core (the browser
+      // cannot open TCP connections).
+      socketFactory: site == null ? null : (host, port, timeout) => RelaySocket.connect(site, host, port, timeout),
     );
     monitor = MonitorService(
       connections: connections,
@@ -172,24 +178,29 @@ class AppServices {
       ),
     );
     final oauth = googleConfig;
+    final web = webSession;
     googleAuth = oauth == null
         ? null
         : GoogleAuth(
             config: oauth,
             secrets: secrets,
             client: googleClient,
+            // HomeOps Web: tokens from the website's core.
+            webTokens: site == null || web == null ? null : site.googleToken,
+            webEmail: web?.email,
+            webScopes: web?.scopes ?? '',
             // iPhone (1.5.0): the sign-in page opens in Safari inside HomeOps
             // (SFSafariViewController, which Google allows), so HomeOps stays
             // in front and its one-time 127.0.0.1 answer can arrive; iOS
             // pauses apps in the background, which broke it in Safari itself.
-            openBrowser: (u) => launchUrl(u, mode: Platform.isIOS ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication),
+            openBrowser: (u) => launchUrl(u, mode: !kIsWeb && Platform.isIOS ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication),
             onWaiting: (waiting) async {
               if (waiting) {
                 await media.launcher.hold('signin', headline: 'HomeOps is waiting for Google', text: 'Finish the sign-in in the browser, then come back.');
                 return;
               }
               await media.launcher.release('signin');
-              if (Platform.isIOS) {
+              if (!kIsWeb && Platform.isIOS) {
                 try {
                   await closeInAppWebView();
                 } catch (_) {}
@@ -218,7 +229,7 @@ class AppServices {
       httpClient: musicClient,
       onSecretChanged: () => unawaited(sync.secretChanged()),
     );
-    web = WebAccessService(this, loadAsset: webAssets, httpClient: musicClient, bindPort: webBindPort);
+    webLink = WebLinkService(services: this);
     // A server or password from another device (sync).
     _musicChanges = db.changes.where((t) => t == 'shared_settings' || t == 'secrets').listen((_) => unawaited(music.reload()));
     // A user who may not use the music: it stops.
@@ -233,6 +244,7 @@ class AppServices {
   final GoogleOAuthConfig? googleConfig;
 
   static Future<String> _deviceName() async {
+    if (kIsWeb) return 'HomeOps Web';
     if (Platform.isAndroid) {
       try {
         final n = await const MethodChannel('homeops/media').invokeMethod<String>('deviceName');
@@ -250,6 +262,7 @@ class AppServices {
   /// Opens the on-device database in the platform's private app data
   /// directory and wires all services.
   static Future<AppServices> create() async {
+    if (kIsWeb) return _createInBrowser();
     final dir = await getApplicationSupportDirectory();
     await dir.create(recursive: true);
     final dbPath = p.join(dir.path, 'homeops.db');
@@ -273,13 +286,53 @@ class AppServices {
     services.companion.start();
     unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
     unawaited(services.music.start());
-    // HomeOps Web needs Tailscale Serve, which phones do not have.
-    if (Platform.isWindows) unawaited(services.web.start());
+    services.webLink.start();
     // 1.6.0: another user on this device: notifications on or off.
     services.users.ticks.listen((_) {
       unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
       unawaited(services.companion.run());
     });
+    return services;
+  }
+
+  /// HomeOps Web (1.7.0): the app in a browser, served by the core on C1.
+  /// The core already checked the admin's password; the browser keeps no
+  /// data of its own: the encrypted sync brings everything, as on a new
+  /// device, with the key the core gives to the signed-in admin.
+  static Future<AppServices> _createInBrowser() async {
+    final origin = pageOrigin();
+    if (origin == null) throw StateError('No web page.');
+    final site = WebSite(origin);
+    WebSite.current = site;
+    final session = await site.session();
+    if (session == null) {
+      goToSignIn();
+      throw const WebSiteException('Signed out of HomeOps Web.', signedOut: true);
+    }
+    await prepareDatabase();
+    final secrets = MemorySecretStore();
+    await secrets.write(SyncService.dataKeyName, session.key);
+    final services = AppServices._(
+      db: AppDatabase.inMemory(),
+      secrets: secrets,
+      dataDirectory: '',
+      // Only to switch the sync on: the tokens come from the core.
+      googleConfig: GoogleOAuthConfig(clientId: 'homeops-web', clientSecret: ''),
+      webSession: session,
+    );
+    services.settingsRepo.set('sync.deviceId', session.deviceId);
+    if (session.email != null) services.settingsRepo.set('sync.account', session.email!);
+    // The admin signed in on the website.
+    services.settingsRepo.set(UserService.currentKey, AppUser.adminId);
+    services._startHousekeeping();
+    services.weather.start();
+    await services.sync.start();
+    await services.sync.syncNow();
+    unawaited(services.google.start());
+    services.home.start();
+    services.companion.start();
+    unawaited(services.music.start());
+    log.i('app', 'HomeOps Web started');
     return services;
   }
 
@@ -294,8 +347,7 @@ class AppServices {
     HaConnector? haConnector,
     http.Client? musicClient,
     AudioOut Function()? audioOut,
-    Future<String> Function(String asset)? webAssets,
-    int? webBindPort,
+    WebSession? webSession,
   }) =>
       AppServices._(
         db: AppDatabase.inMemory(),
@@ -308,9 +360,7 @@ class AppServices {
         musicClient: musicClient,
         // Tests never play sound.
         audioOut: audioOut ?? SilentAudioOut.new,
-        webAssets: webAssets,
-        // Tests: any free port.
-        webBindPort: webBindPort ?? 0,
+        webSession: webSession,
       );
 
   final AppDatabase db;
@@ -370,8 +420,15 @@ class AppServices {
   /// 1.7.0: the app icon on this device's home screen.
   final AppIconService appIcon = AppIconService();
 
-  /// 1.6.0: HomeOps Web (Windows; through Tailscale Serve).
-  late final WebAccessService web;
+  /// 1.7.0: HomeOps Web on C1 (the app connects the website: its settings
+  /// go to the server over this app's own SSH connection).
+  late final WebLinkService webLink;
+
+  /// HomeOps Web (1.7.0): who signed in on the website (null in the apps).
+  final WebSession? webSession;
+
+  /// Whether this is HomeOps Web in a browser.
+  bool get inBrowser => webSession != null;
   late final CompanionRepository companionRepo;
   late final CompanionService companion;
   late final HomeRepository homeRepo;
@@ -390,7 +447,7 @@ class AppServices {
       case 'off':
         return false;
     }
-    if (!(Platform.isAndroid || Platform.isIOS)) return false;
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return false;
     final view = PlatformDispatcher.instance.views.firstOrNull;
     if (view == null) return false;
     final size = view.physicalSize / view.devicePixelRatio;
@@ -456,7 +513,9 @@ class AppServices {
   /// the overview (Docker and systemd summaries).
   void startBackground() {
     monitor.start();
-    backups.start();
+    // Scheduled backups run in the apps, not in an open browser tab (they
+    // would run twice).
+    if (!inBrowser) backups.start();
     _inventoryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) => refreshInventories());
     Timer(const Duration(seconds: 8), refreshInventories);
   }
@@ -593,7 +652,7 @@ class AppServices {
     systemd.dispose();
     backups.dispose();
     unawaited(_musicChanges?.cancel());
-    web.dispose();
+    webLink.dispose();
     music.dispose();
     appIcon.dispose();
     home.dispose();

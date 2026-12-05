@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
@@ -96,7 +98,7 @@ class MediaPlayerLauncher {
   bool _handlerSet = false;
 
   void _ensureHandler() {
-    if (_handlerSet || !Platform.isAndroid) return;
+    if (_handlerSet || kIsWeb || !Platform.isAndroid) return;
     _handlerSet = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'stopRequested') onStopRequested?.call();
@@ -105,6 +107,8 @@ class MediaPlayerLauncher {
   }
 
   Future<PlayerResult> open(Uri url, {required String title, required String mimeType}) async {
+    // HomeOps Web: no player app to hand a stream to.
+    if (kIsWeb) return PlayerResult.failed;
     if (Platform.isAndroid) {
       _ensureHandler();
       final r = await _channel.invokeMethod<String>('open', {'url': '$url', 'mime': mimeType, 'title': title});
@@ -151,7 +155,7 @@ class MediaPlayerLauncher {
   }
 
   Future<void> _apply() async {
-    if (!Platform.isAndroid) return;
+    if (kIsWeb || !Platform.isAndroid) return;
     _ensureHandler();
     try {
       if (_holds.isEmpty) {

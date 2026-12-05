@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- HomeOps Web (1.7.0): the HomeOps app itself, built for browsers and
+       served by the HomeOps core on the owner's own server, after sign-in.
+       flutter build replaces $FLUTTER_BASE_HREF with "/". -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="HomeOps in the browser: your servers and your smart home.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#08090B">
+
+  <!-- Phones and tablets: "Add to Home Screen" opens it like an app. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="HomeOps">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>HomeOps</title>
+  <!-- Every file of the website needs the sign-in cookie, the manifest too. -->
+  <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+
+  <style>
+    html, body { margin: 0; height: 100%; background: #08090B; }
+    #homeops-splash {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      font: 500 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #A0A8B8;
+    }
+    #homeops-splash img { width: 88px; height: 88px; }
+  </style>
+</head>
+<body>
+  <div id="homeops-splash">
+    <img src="icons/Icon-192.png" alt="">
+    <div>Loading HomeOps…</div>
+  </div>
+  <noscript>HomeOps needs JavaScript.</noscript>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

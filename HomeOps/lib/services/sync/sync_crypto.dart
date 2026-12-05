@@ -1,8 +1,11 @@
 import 'dart:convert';
-import 'dart:io' show gzip;
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'gzip_io.dart' if (dart.library.js_interop) 'gzip_web.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:pinenacl/x25519.dart' show EncryptedMessage, SecretBox;
@@ -76,6 +79,8 @@ abstract final class SyncCrypto {
     final salt = Uint8List.fromList(p.salt);
     final m = p.memoryKiB, t = p.iterations, l = p.lanes;
     final pw = Uint8List.fromList(utf8.encode(passphrase));
+    // Browsers have no isolates for Dart code: there it runs on the page.
+    if (kIsWeb) return Future(() => argon2id(pw, salt, memoryKiB: m, iterations: t, lanes: l));
     return Isolate.run(() => argon2id(pw, salt, memoryKiB: m, iterations: t, lanes: l));
   }
 
@@ -124,12 +129,12 @@ abstract final class SyncCrypto {
 
   /// JSON -> gzip -> sealed.
   static Uint8List sealJson(Uint8List key, Object json) =>
-      seal(key, Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(json)))));
+      seal(key, Uint8List.fromList(gzipEncode(utf8.encode(jsonEncode(json)))));
 
   static Object? openJson(Uint8List key, Uint8List sealed) {
     final plain = open(key, sealed);
     try {
-      return jsonDecode(utf8.decode(gzip.decode(plain)));
+      return jsonDecode(utf8.decode(gzipDecode(plain)));
     } catch (_) {
       throw const SyncDecryptError('The synced data is damaged.');
     }

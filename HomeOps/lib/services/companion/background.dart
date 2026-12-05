@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -32,7 +34,7 @@ const _taskName = 'homeops.companion.check';
 /// planned ahead anyway.
 abstract final class BackgroundCheck {
   static Future<void> update({required bool ringsHere}) async {
-    if (!Platform.isAndroid) return;
+    if (kIsWeb || !Platform.isAndroid) return;
     try {
       final wm = Workmanager();
       if (!ringsHere) {

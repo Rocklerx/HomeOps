@@ -212,8 +212,8 @@ class HealthService {
         _channel = channel ?? const MethodChannel('homeops/health'),
         _clock = clock ?? DateTime.now,
         // Only an installed iPhone copy has a signature to read.
-        _signing = signing ?? (Platform.isIOS ? SigningCheck.read : _noSigning),
-        status = ValueNotifier(HealthStatus(supported: supported ?? Platform.isIOS));
+        _signing = signing ?? (!kIsWeb && Platform.isIOS ? SigningCheck.read : _noSigning),
+        status = ValueNotifier(HealthStatus(supported: supported ?? (!kIsWeb && Platform.isIOS)));
 
   final SharedSettings _shared;
   final SettingsRepository _settings;

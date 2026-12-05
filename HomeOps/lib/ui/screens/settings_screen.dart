@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,7 +23,7 @@ import 'google_data_panel.dart';
 import 'home_settings_screen.dart';
 import 'sleep_screen.dart' show HealthPanel;
 import 'sync_panel.dart';
-import 'web_access_panel.dart';
+import 'web_link_panel.dart';
 
 Color _phosphorSwatch(Phosphor p) => switch (p) {
       Phosphor.color => Neon.cyan,
@@ -191,8 +192,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       const Padding(padding: EdgeInsets.only(bottom: 16), child: SyncPanel()),
       const Padding(padding: EdgeInsets.only(bottom: 16), child: GoogleDataPanel()),
       const Padding(padding: EdgeInsets.only(bottom: 16), child: HealthPanel()),
-      // 1.6.0: HomeOps Web (the admin sets it up).
-      if (ref.watch(currentUserProvider).admin) const Padding(padding: EdgeInsets.only(bottom: 16), child: WebAccessPanel()),
+      // 1.7.0: HomeOps Web on C1 (the admin connects it).
+      if (ref.watch(currentUserProvider).admin) const Padding(padding: EdgeInsets.only(bottom: 16), child: WebLinkPanel()),
       section('Home Assistant', Icons.home_outlined, [
         ValueListenableBuilder(
           valueListenable: ref.read(servicesProvider).home.status,
@@ -268,7 +269,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         InfoTable(rows: [
           ('Version', AppInfo.fullVersion),
           ('Architecture', 'Independent client · direct SSH/SFTP · no server agent · no cloud'),
-          ('Platform', '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'),
+          ('Platform', kIsWeb ? 'HomeOps Web (in a browser)' : '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'),
         ]),
         const SizedBox(height: 8),
         Align(
@@ -635,15 +636,16 @@ class _DataSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final services = ref.watch(servicesProvider);
-    final dbFile = File('${services.dataDirectory}${Platform.pathSeparator}homeops.db');
-    final size = dbFile.existsSync() ? dbFile.lengthSync() : null;
+    // HomeOps Web keeps no files: its data is in the page while it is open.
+    final dbFile = kIsWeb ? null : File('${services.dataDirectory}${Platform.pathSeparator}homeops.db');
+    final size = dbFile != null && dbFile.existsSync() ? dbFile.lengthSync() : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InfoTable(rows: [
-          ('Data folder', services.dataDirectory),
+          ('Data folder', kIsWeb ? 'None (HomeOps Web: in the page, from the sync)' : services.dataDirectory),
           ('Database size', Fmt.bytes(size)),
-          ('Credentials', 'OS secure storage (not in the database)'),
+          ('Credentials', kIsWeb ? 'In the page only (from the sync)' : 'OS secure storage (not in the database)'),
         ]),
         const SizedBox(height: 8),
         Wrap(
@@ -675,8 +677,8 @@ class _DataSection extends ConsumerWidget {
   static String _diagnostics(String dataDir) {
     final b = StringBuffer()
       ..writeln('${AppInfo.name} ${AppInfo.fullVersion}')
-      ..writeln('OS: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
-      ..writeln('Dart: ${Platform.version.split(' ').first}')
+      ..writeln(kIsWeb ? 'OS: web browser' : 'OS: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
+      ..writeln(kIsWeb ? 'Dart: web' : 'Dart: ${Platform.version.split(' ').first}')
       ..writeln('---- log (redacted) ----')
       ..writeln(log.export());
     return b.toString();

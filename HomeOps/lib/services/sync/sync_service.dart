@@ -135,6 +135,7 @@ class SyncService {
   bool get isConfigured => _auth != null;
 
   static Future<String> _defaultDeviceName() async {
+    if (kIsWeb) return 'HomeOps Web';
     try {
       return Platform.localHostname;
     } catch (_) {
@@ -400,7 +401,7 @@ class SyncService {
           key: key,
           deviceId: deviceId,
           deviceName: await _deviceName(),
-          platform: Platform.operatingSystem,
+          platform: kIsWeb ? 'web' : Platform.operatingSystem,
         );
       } finally {
         // Changes this sync wrote must not start another sync.

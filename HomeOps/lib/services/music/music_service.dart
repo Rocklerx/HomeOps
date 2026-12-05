@@ -9,6 +9,7 @@ import '../../core/app_log.dart';
 import '../../data/companion_repository.dart';
 import '../../data/repositories.dart';
 import '../../data/secret_store.dart';
+import '../../webapp/web_site.dart';
 import 'audio_out.dart';
 import 'native_audio_out.dart';
 import 'subsonic.dart';
@@ -204,18 +205,23 @@ class MusicService {
       status.value = MusicStatus(configured: configured, signedIn: false);
       return;
     }
-    if (_client != null && _client!.base == base && _client!.user == user && _clientPassword == password) {
+    final wire = _wire(base);
+    if (_client != null && _client!.base == wire && _client!.user == user && _clientPassword == password) {
       status.value = status.value.copyWith(configured: true, signedIn: true);
       return;
     }
     _client?.close();
-    _client = SubsonicClient(base: base, user: user, password: password, client: _http);
+    _client = SubsonicClient(base: wire, user: user, password: password, client: _http);
     _clientPassword = password;
     _cache.clear();
     status.value = const MusicStatus(configured: true, signedIn: true);
   }
 
   String? _clientPassword;
+
+  /// HomeOps Web (1.7.0): the music server answers plain http at home, so
+  /// the browser reaches it through the website's core on C1.
+  static Uri _wire(Uri base) => WebSite.current?.viaHttp(base) ?? base;
 
   /// Signs in to the music server at [addressText]; null when it worked,
   /// else what went wrong. Nothing is saved when it does not work.
@@ -225,7 +231,7 @@ class MusicService {
     final u = userName.trim();
     if (u.isEmpty) return 'Type the user name.';
     if (password.isEmpty) return 'Type the password.';
-    final c = SubsonicClient(base: base, user: u, password: password, client: _http);
+    final c = SubsonicClient(base: _wire(base), user: u, password: password, client: _http);
     try {
       await c.ping();
     } on SubsonicException catch (e) {

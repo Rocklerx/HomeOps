@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -39,7 +41,7 @@ class _NightClockScreenState extends ConsumerState<NightClockScreen> {
   }
 
   void _keepOn(bool on) {
-    if (!Platform.isAndroid) return;
+    if (kIsWeb || !Platform.isAndroid) return;
     unawaited(_channel.invokeMethod<bool>('keepScreenOn', {'on': on}).catchError((Object _) => false));
   }
 

@@ -56,6 +56,13 @@ dependencies:
   just_audio: ^0.10.6
   audio_service: ^0.18.19
   audio_session: ^0.2.4
+  # 1.7.0 HomeOps Web: WebSockets that work in the app and in the browser
+  # (Home Assistant, the SSH relay), and the browser's own APIs.
+  web_socket_channel: ^3.0.3
+  web: ^1.1.2
+  # 1.7.0 HomeOps Web: gzip for the sync files in the browser (dart:io's
+  # gzip is used everywhere else).
+  archive: ^3.6.1
 
 dev_dependencies:
   flutter_test:
@@ -74,8 +81,6 @@ flutter:
     - assets/images/
     # 1.7.0: the previews of the ten app icons (tool/make_icon_set.py).
     - assets/icons/
-    # 1.6.0 HomeOps Web: the page the Windows app serves (Tailscale Serve).
-    - assets/web/
   fonts:
     - family: JetBrainsMono
       fonts:

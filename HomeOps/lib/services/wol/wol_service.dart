@@ -2,6 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../webapp/web_site.dart';
+
+import '../../webapp/relay_socket.dart';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../../core/app_log.dart';
 import '../../data/repositories.dart';
 import '../../models/activity.dart';
@@ -237,8 +243,10 @@ class WolService {
   }
 }
 
-/// Sends [data] as UDP broadcast datagrams. Returns how many were sent.
+/// Sends [data] as UDP broadcast datagrams. Returns how many were sent
+/// (none in HomeOps Web: a browser sends no UDP, a relay server does).
 Future<int> sendUdpBroadcast(Uint8List data, List<String> addresses, int port) async {
+  if (kIsWeb) return 0;
   final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
   try {
     socket.broadcastEnabled = true;
@@ -258,8 +266,20 @@ Future<int> sendUdpBroadcast(Uint8List data, List<String> addresses, int port) a
   }
 }
 
-/// Whether a TCP connection to [host]:[port] succeeds within [timeout].
+/// Whether a TCP connection to [host]:[port] succeeds within [timeout]
+/// (HomeOps Web: through the website's relay, as SSH does).
 Future<bool> isPortOpen(String host, int port, Duration timeout) async {
+  final site = WebSite.current;
+  if (site != null) {
+    try {
+      final s = await RelaySocket.connect(site, host, port, timeout);
+      final first = await s.stream.first.timeout(timeout, onTimeout: () => Uint8List(0));
+      s.destroy();
+      return first.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
   try {
     final s = await Socket.connect(host, port, timeout: timeout);
     s.destroy();

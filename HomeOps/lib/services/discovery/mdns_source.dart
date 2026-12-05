@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/services.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
@@ -20,14 +22,14 @@ class MdnsHit {
 /// Not used on iOS, where raw multicast sockets require a special Apple
 /// entitlement.
 abstract final class MdnsSource {
-  static bool get supported => !Platform.isIOS;
+  static bool get supported => !kIsWeb && !Platform.isIOS;
 
   /// Android filters incoming multicast unless a Wi-Fi multicast lock is
   /// held (MainActivity.kt). Held only while browsing.
   static const MethodChannel _multicast = MethodChannel('homeops/multicast');
 
   static Future<void> _multicastLock(bool acquire) async {
-    if (!Platform.isAndroid) return;
+    if (kIsWeb || !Platform.isAndroid) return;
     try {
       await _multicast.invokeMethod<bool>(acquire ? 'acquire' : 'release');
     } catch (e) {

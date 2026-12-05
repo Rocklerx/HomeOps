@@ -8,6 +8,7 @@ import '../../data/companion_repository.dart';
 import '../../data/database.dart';
 import '../../data/home_repository.dart';
 import '../../data/secret_store.dart';
+import '../../webapp/web_site.dart';
 import 'ha_client.dart';
 import 'home_models.dart';
 import 'light_colors.dart';
@@ -432,6 +433,19 @@ class HomeService {
   HaEntity? entity(String id) => _entities[id];
   List<HaEntity> get entities => _entities.values.toList()..sort((a, b) => a.entityId.compareTo(b.entityId));
   DeviceOp? op(String entityId) => _ops[entityId];
+
+  /// The picture of a player (its album or show art): Home Assistant's own
+  /// address. In HomeOps Web Home Assistant's pictures come through the
+  /// core, as the browser cannot load plain http into the https website.
+  Uri? pictureOf(HaEntity? e) {
+    final pic = e?.entityPicture;
+    final base = status.value.base;
+    if (pic == null || pic.isEmpty || base == null) return null;
+    final u = pic.startsWith('http') ? Uri.tryParse(pic) : base.resolve(pic);
+    if (u == null || !u.hasAuthority) return null;
+    final site = WebSite.current;
+    return site != null && u.origin == base.origin ? site.viaHttp(u) : u;
+  }
 
   /// Name shown for a device: the user's, else Home Assistant's.
   String nameOf(HomeDevice d) => d.name.isNotEmpty ? d.name : (_entities[d.entityId]?.name ?? d.entityId);

@@ -111,7 +111,7 @@ class UserService {
     if (username.trim().length < 2) return 'Choose a user name (at least 2 letters).';
     if (password.length < 6) return 'Choose a password of at least 6 characters.';
     if (s.enabled && !(await _check(s.login!, s.login!.username, oldPassword ?? ''))) return 'The current password is not right.';
-    final login = await Isolate.run(() => AdminLogin.create(username, password));
+    final login = await _off(() => AdminLogin.create(username, password));
     _saveUsers([s.admin.copyWith(name: name.trim()), ...s.users.where((u) => !u.admin)]);
     _shared.set(loginKey, jsonEncode(login.toJson()));
     // The one who set it up is the admin on this device.
@@ -128,7 +128,11 @@ class UserService {
     _saveUsers([s.admin.copyWith(name: name.trim()), ...s.users.where((u) => !u.admin)]);
   }
 
-  static Future<bool> _check(AdminLogin login, String username, String password) => Isolate.run(() => login.check(username, password));
+  static Future<bool> _check(AdminLogin login, String username, String password) => _off(() => login.check(username, password));
+
+  /// The slow PBKDF2 off the UI thread (a browser has no isolates for Dart:
+  /// there it runs on the page, 1.7.0 HomeOps Web).
+  static Future<T> _off<T>(T Function() f) => kIsWeb ? Future(f) : Isolate.run(f);
 
   /// The admin signs in on this device.
   Future<bool> signInAdmin(String username, String password) async {

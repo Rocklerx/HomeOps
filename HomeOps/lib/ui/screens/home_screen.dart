@@ -431,9 +431,7 @@ class EchoCard extends ConsumerWidget {
         : e.unavailable
             ? 'Alexa is not answering right now'
             : switch (e.state) { 'playing' => 'Playing', 'paused' => 'Paused', 'idle' => 'Idle', 'off' => 'Off', 'standby' => 'Standby', _ => e.state };
-    final pic = e?.entityPicture;
-    final base = home.status.value.base;
-    final art = pic == null || base == null ? null : (pic.startsWith('http') ? Uri.parse(pic) : base.resolve(pic));
+    final art = home.pictureOf(e);
     final media = e != null && (e.mediaTitle != null || e.playing || e.paused);
     bool can(int f) => e != null && !e.unavailable && e.supports(f);
     return NeonCard(

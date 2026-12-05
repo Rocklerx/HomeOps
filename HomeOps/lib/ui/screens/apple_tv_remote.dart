@@ -86,10 +86,8 @@ class _AppleTvNowPlayingState extends ConsumerState<AppleTvNowPlaying> {
     if (!appleTvHasMedia(e)) {
       return widget.compact ? const SizedBox.shrink() : Text('Nothing playing', style: Neon.muted(context, size: 12.5));
     }
-    final pic = e!.entityPicture;
-    final base = home.status.value.base;
-    final art = pic == null || base == null ? null : (pic.startsWith('http') ? Uri.parse(pic) : base.resolve(pic));
-    final title = e.mediaTitle ?? e.appName ?? 'Playing';
+    final art = home.pictureOf(e);
+    final title = e!.mediaTitle ?? e.appName ?? 'Playing';
     final sub = appleTvSubtitle(e);
     final dur = e.mediaDuration;
     final pos = e.positionAt(DateTime.now());

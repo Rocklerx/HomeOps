@@ -290,6 +290,23 @@ class SftpService {
     return out;
   }
 
+  /// Reads a whole file (HomeOps Web, 1.7.0: a download in the browser,
+  /// which has no folder to write to). Refuses files over [maxBytes].
+  Future<Uint8List> readBytes(ServerConfig server, String path, {int maxBytes = 512 * 1024 * 1024}) => _guard(server, (sftp) async {
+        final st = await sftp.stat(path);
+        if (st.isDirectory) throw const RemoteFileException('This is a folder.');
+        final size = st.size ?? 0;
+        if (size > maxBytes) {
+          throw RemoteFileException('The file is too large for the browser (${size ~/ (1024 * 1024)} MB). Download it in the HomeOps app.');
+        }
+        final f = await sftp.open(path);
+        try {
+          return await f.readBytes();
+        } finally {
+          await f.close();
+        }
+      });
+
   /// Reads a text file for editing. Refuses binary or very large files.
   Future<RemoteTextFile> readText(ServerConfig server, String path) => _guard(server, (sftp) async {
         final st = await sftp.stat(path);

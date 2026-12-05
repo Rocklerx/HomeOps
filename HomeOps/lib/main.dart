@@ -10,6 +10,7 @@ import 'core/app_log.dart';
 import 'services/app_services.dart';
 import 'state/providers.dart';
 import 'ui/neon/glass.dart';
+import 'webapp/web_site.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,10 +34,15 @@ Future<void> main() async {
     return true;
   };
 
+  // HomeOps Web (1.7.0): the first sync brings the data (a few seconds).
+  if (kIsWeb) runApp(const WebLoadingApp());
+
   AppServices services;
   try {
     services = await AppServices.create();
   } catch (e, st) {
+    // The website session ended: the page is going to the sign-in.
+    if (e is WebSiteException && e.signedOut) return;
     log.e('app', 'Startup failed', '$e\n$st');
     runApp(StartupErrorApp(error: e));
     return;

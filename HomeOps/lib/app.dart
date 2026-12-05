@@ -144,6 +144,31 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
   }
 }
 
+/// HomeOps Web (1.7.0): shown while the first sync brings the data.
+class WebLoadingApp extends StatelessWidget {
+  const WebLoadingApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: AppInfo.name,
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Image.asset('assets/images/logo.png', width: 72, height: 72),
+            const SizedBox(height: 20),
+            const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
+            const SizedBox(height: 16),
+            const Text('Bringing your data from the sync…'),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 /// Minimal app shown when the local database cannot be opened.
 class StartupErrorApp extends StatelessWidget {
   const StartupErrorApp({super.key, required this.error});

@@ -1,9 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/common.dart';
 
 import '../core/app_log.dart';
+import 'db_open_io.dart' if (dart.library.js_interop) 'db_open_web.dart' as opener;
+
+/// Loads SQLite where it has to be loaded first (the browser).
+Future<void> prepareDatabase() => opener.prepareSqlite();
 
 /// Local SQLite database. Each HomeOps installation owns its own database;
 /// nothing is shared with other devices or hosted on the servers.
@@ -17,12 +21,12 @@ class AppDatabase {
   }
 
   /// Opens (and migrates) the database file at [path].
-  factory AppDatabase.open(String path) => AppDatabase._(sqlite3.open(path));
+  factory AppDatabase.open(String path) => AppDatabase._(opener.openSqliteFile(path));
 
-  /// Volatile database for tests.
-  factory AppDatabase.inMemory() => AppDatabase._(sqlite3.openInMemory());
+  /// Volatile database for tests (and the browser, see db_open_web.dart).
+  factory AppDatabase.inMemory() => AppDatabase._(opener.openSqliteMemory());
 
-  final Database db;
+  final CommonDatabase db;
 
   /// v2 (1.1): Wake-on-LAN columns on servers, container web link overrides.
   /// v3 (1.2): medication list and intake log, sync bookkeeping.

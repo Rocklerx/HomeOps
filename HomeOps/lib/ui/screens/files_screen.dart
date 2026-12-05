@@ -1,5 +1,9 @@
 import 'dart:io';
 
+import '../../webapp/web_page.dart' show saveInBrowser;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +29,7 @@ import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'text_editor_screen.dart';
 
-bool get _desktop => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+bool get _desktop => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
 class FilesScreen extends ConsumerWidget {
   const FilesScreen({super.key});
@@ -342,8 +346,27 @@ class _FileBrowserState extends ConsumerState<FileBrowser> {
     return dir.path;
   }
 
+  /// HomeOps Web (1.7.0): the browser has no folder to write to, so each
+  /// file is read here and handed to the browser as a download.
+  Future<void> _downloadInBrowser(List<RemoteEntry> items) async {
+    final files = items.where((e) => !e.isDirectory).toList();
+    if (files.length < items.length) showSnack(context, 'Folders can be downloaded in the HomeOps app; in the browser only files.');
+    final sftp = ref.read(servicesProvider).files;
+    for (final e in files) {
+      if (!mounted) return;
+      showSnack(context, 'Downloading ${e.name}…');
+      try {
+        final bytes = await sftp.readBytes(widget.server, RemotePath.join(_path!, e.name));
+        saveInBrowser(e.name, bytes);
+      } catch (err) {
+        if (mounted) showSnack(context, '${e.name}: $err', error: true);
+      }
+    }
+  }
+
   Future<void> _download(List<RemoteEntry> items) async {
     if (items.isEmpty) return;
+    if (kIsWeb) return _downloadInBrowser(items);
     final dir = await _downloadDir();
     if (dir == null || !mounted) return;
     final tasks = <TransferTask>[];
@@ -418,6 +441,11 @@ class _FileBrowserState extends ConsumerState<FileBrowser> {
       return;
     }
     if ((e.isFile || e.isSymlink) && MediaTypes.isMedia(e.name)) {
+      // HomeOps Web: no player app to stream to; the details (Download).
+      if (kIsWeb) {
+        _properties(e);
+        return;
+      }
       await _play(e);
       return;
     }
@@ -468,7 +496,7 @@ class _FileBrowserState extends ConsumerState<FileBrowser> {
       context: context,
       position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx, position.dy),
       items: [
-        if (!e.isBrowsable && MediaTypes.isMedia(e.name)) const PopupMenuItem(value: 'play', child: Text('Play in VLC / player')),
+        if (!kIsWeb && !e.isBrowsable && MediaTypes.isMedia(e.name)) const PopupMenuItem(value: 'play', child: Text('Play in VLC / player')),
         PopupMenuItem(value: 'open', child: Text(e.isBrowsable ? 'Open' : (MediaTypes.isMedia(e.name) ? 'Open' : 'Open / Edit'))),
         const PopupMenuItem(value: 'download', child: Text('Download')),
         const PopupMenuItem(value: 'rename', child: Text('Rename')),
@@ -1041,7 +1069,7 @@ class _TransferTile extends StatelessWidget {
                       tooltip: _desktop ? 'Show in folder' : 'Share / Save',
                       icon: Icon(_desktop ? Icons.folder_open : Icons.ios_share),
                       onPressed: () {
-                        if (Platform.isWindows) {
+                        if (!kIsWeb && Platform.isWindows) {
                           Process.run('explorer.exe', ['/select,', t.localPath]);
                         } else if (_desktop) {
                           Clipboard.setData(ClipboardData(text: t.localPath));

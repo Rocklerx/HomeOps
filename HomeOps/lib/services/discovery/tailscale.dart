@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:http/http.dart' as http;
 
 import '../../core/app_log.dart';
@@ -29,7 +31,7 @@ abstract final class TailscaleLocal {
     return ['/usr/bin/tailscale', '/usr/local/bin/tailscale', 'tailscale'];
   }
 
-  static bool get supported => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+  static bool get supported => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
   static Future<String?> _findExecutable() async {
     for (final c in _candidates()) {
