@@ -25,6 +25,12 @@ December. The one-time steps are in `SETUP_1.7.md`.
 - Changing Up Next (add, remove, move, shuffle) no longer interrupts the
   song that is playing.
 
+### Calendar: a new event late in the evening
+
+- An event added on today's page after 23:00 started at midnight, on the
+  next day. It now starts at 23:00 on the day you chose (found by the
+  release tests, which ran at 23:04).
+
 ## New in 1.7.0
 
 ### Music controls outside HomeOps

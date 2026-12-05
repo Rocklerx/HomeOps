@@ -114,8 +114,11 @@ void main() {
   testWidgets('Settings > Display: a look changes the whole app; its light behind the pages can be switched off', (tester) async {
     final s = await _settings(tester);
     Color primary() => Theme.of(tester.element(find.byType(SettingsScreen))).colorScheme.primary;
+    // The light is painted when the theme has it (LookGlowBackground is
+    // always there and paints nothing without it).
+    bool glowing() => Theme.of(tester.element(find.byType(LookGlowBackground).first)).extension<LookGlow>() != null;
     expect(primary(), const Color(0xFF4C8DFF));
-    expect(find.byType(LookGlowBackground), findsNothing);
+    expect(glowing(), isFalse);
     expect(find.text('Soft light behind the pages'), findsNothing, reason: 'Neon has none');
 
     await tester.tap(find.bySemanticsLabel(RegExp('^Look Sunset')));
@@ -123,18 +126,55 @@ void main() {
     expect(s.settings.value.look, 'sunset');
     expect(primary(), const Color(0xFFFF7A59));
     expect(Theme.of(tester.element(find.byType(SettingsScreen))).scaffoldBackgroundColor, const Color(0xFF120A09));
-    expect(find.byType(LookGlowBackground), findsWidgets);
+    expect(glowing(), isTrue);
     expect(find.bySemanticsLabel(RegExp('^Look Sunset.*chosen')), findsOneWidget);
 
     await tester.tap(find.text('Soft light behind the pages'));
     await _settle(tester);
     expect(s.settings.value.pageGlow, isFalse);
-    expect(find.byType(LookGlowBackground), findsNothing);
+    expect(glowing(), isFalse);
 
     await tester.tap(find.bySemanticsLabel(RegExp('^Look Neon')));
     await _settle(tester);
     expect(s.settings.value.look, 'neon');
     expect(primary(), const Color(0xFF4C8DFF));
+    await _unmount(tester, s);
+  });
+
+  // 1.7.0, found on the emulator: picking a look with a light (from Neon,
+  // which has none) or switching the light off rebuilt the page, and it
+  // jumped back to its top.
+  testWidgets('picking a look or switching its light keeps the page where it was', (tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1.0;
+    final s = AppServices.forTesting();
+    await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
+    await _settle(tester);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())));
+    await _settle(tester);
+    final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)).first;
+    double offset() => tester.state<ScrollableState>(list).position.pixels;
+
+    final sunset = find.bySemanticsLabel(RegExp('^Look Sunset'));
+    await tester.ensureVisible(sunset);
+    await _settle(tester);
+    final before = offset();
+    expect(before, greaterThan(0), reason: 'scrolled down to the look');
+    await tester.tap(sunset);
+    await _settle(tester);
+    expect(s.settings.value.look, 'sunset');
+    expect(Theme.of(tester.element(find.byType(LookGlowBackground).first)).extension<LookGlow>(), isNotNull);
+    expect(offset(), before, reason: 'the page stays where it was');
+
+    final glow = find.text('Soft light behind the pages');
+    await tester.ensureVisible(glow);
+    await _settle(tester);
+    final before2 = offset();
+    await tester.tap(glow);
+    await _settle(tester);
+    expect(s.settings.value.pageGlow, isFalse);
+    expect(offset(), before2, reason: 'the page stays where it was');
     await _unmount(tester, s);
   });
 

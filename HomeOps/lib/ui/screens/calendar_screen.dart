@@ -556,6 +556,14 @@ Future<DateTime?> showEventEditor(BuildContext context, WidgetRef ref, {Calendar
   return showDialog<DateTime>(context: context, builder: (_) => _EventEditor(ref: ref, event: event, day: day));
 }
 
+/// Where a new event on [day] starts: today the next full hour, another day
+/// 9:00 AM. 1.7.0: after 23:00 the next full hour would be tomorrow, so it
+/// starts at 23:00 and stays on the day that was chosen.
+DateTime newEventStart(DateTime day, DateTime now) {
+  if (!_sameDay(day, now)) return DateTime(day.year, day.month, day.day, 9);
+  return DateTime(now.year, now.month, now.day, now.hour < 23 ? now.hour + 1 : 23);
+}
+
 class _EventEditor extends StatefulWidget {
   const _EventEditor({required this.ref, required this.event, required this.day});
   final WidgetRef ref;
@@ -574,12 +582,9 @@ class _EventEditorState extends State<_EventEditor> {
   bool _saving = false;
   String? _error;
 
-  /// A new event: the next full hour today, else 9:00 AM, for an hour.
+  /// A new event: see [newEventStart], for an hour.
   EventDraft _fresh() {
-    final now = DateTime.now();
-    final d = widget.day;
-    final isToday = d.year == now.year && d.month == now.month && d.day == now.day;
-    final start = isToday ? DateTime(now.year, now.month, now.day, now.hour + 1) : DateTime(d.year, d.month, d.day, 9);
+    final start = newEventStart(widget.day, DateTime.now());
     return EventDraft(title: '', start: start, end: start.add(const Duration(hours: 1)));
   }
 

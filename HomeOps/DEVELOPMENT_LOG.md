@@ -462,6 +462,22 @@ The owner's list of 5 December (8 items), committed in two parts (items
 - **Found by testing (7).** With `Referrer-Policy: no-referrer` Edge sent
   the sign-in form with `Origin: null`, which the sign-in refuses: the
   core now sends `same-origin` (a test keeps refusing `Origin: null`).
+- **Found on the emulator (looks).** Picking a look with a light from Neon,
+  or switching the light, made the Settings page jump back to its top:
+  `PageScaffold` gave the Scaffold a different body (a `Stack` with the
+  light, a `SafeArea` without), so the page's scroll state was rebuilt. The
+  body is now always the same `Stack`; `LookGlowBackground` paints nothing
+  without the light. A widget test fails on the old code (323 -> 0).
+- **Found by the release run (medicine row test).** At 00:12 the start
+  page's widget test expected the calendar day, but the medicine day still
+  was the day before (it starts at 2:00 AM) and no dose was shown before
+  06:00. The test now uses the app's medicine day and show times of 02:00,
+  so it passes at every hour.
+- **Found by the release run (calendar).** The run started at 23:00 and the
+  Calendar widget test failed: a new event on today's page starts "the
+  next full hour", which after 23:00 is midnight of the next day. It now
+  starts at 23:00 on the chosen day (`newEventStart`), with a test that
+  uses fixed times instead of the clock.
 - **Apple Health (8).** Apple lists HealthKit only for the paid developer
   programmes; the owner's iPhone confirmed the signature lacks it. The
   message now says so; a Shortcuts automation is offered as a free way.

@@ -10,6 +10,7 @@ import 'package:homeops/services/companion/companion_engine.dart' show GreetingL
 import 'package:homeops/services/monitoring/monitor_service.dart';
 import 'package:homeops/state/providers.dart';
 import 'package:homeops/ui/neon/neon.dart';
+import 'package:homeops/ui/screens/medication_screen.dart' show doseShowKey;
 import 'package:homeops/ui/screens/server_dashboard.dart';
 import 'package:homeops/ui/screens/today_card.dart' show greetingFor;
 import 'package:homeops/ui/theme.dart';
@@ -159,6 +160,11 @@ void main() {
     final srv = s.newServer(name: 'homeserver', host: '192.168.1.10', username: 'admin', authMethod: AuthMethod.password);
     s.saveServer(srv, isNew: true);
     final med = s.medications.create(name: 'Medicine A', dose: '1 tablet', slots: [DoseSlot.morning, DoseSlot.night]);
+    // Both doses shown during the whole medicine day, whatever the hour of
+    // the run (1.7.0: the release run at 00:12 was before 06:00 and inside
+    // the medicine day that started at 2:00 AM the day before).
+    s.shared.set(doseShowKey(DoseSlot.morning), '02:00');
+    s.shared.set(doseShowKey(DoseSlot.night), '02:00');
     await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -201,7 +207,8 @@ void main() {
     // Tap "Medicine A" (the morning chip comes first): logged with the time.
     await tester.tap(find.text('Medicine A').first);
     await tester.pump(const Duration(milliseconds: 300));
-    final today = MedicationRepository.dayOf(DateTime.now());
+    // The medicine day (it starts at 2:00 AM), as the app logs it.
+    final today = MedicationRepository.doseDay(DateTime.now());
     expect(s.medications.day(today).keys, contains('${med.id}:$today:morning'));
     expect(find.text('1/2'), findsOneWidget);
     // Tap again: undone.
@@ -214,8 +221,10 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    final now = DateTime.now();
-    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    // The day before the medicine day (between midnight and 2:00 AM the
+    // medicine day is still the calendar day before).
+    final day = MedicationRepository.doseDate(DateTime.now());
+    final yesterday = DateTime(day.year, day.month, day.day - 1);
     final yId = MedicationRepository.dayOf(yesterday);
     await tester.tap(find.text(DateFormat('EEE d MMM').format(yesterday)));
     for (var i = 0; i < 6; i++) {

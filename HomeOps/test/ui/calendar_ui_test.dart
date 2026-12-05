@@ -145,6 +145,16 @@ void main() {
     expect(d.lastDay, DateTime(2026, 12, 21));
     expect(eventWhen(e), 'All day · Sun 20 Dec – Mon 21 Dec');
   });
+
+  // 1.7.0, found by the release run at 23:04: after 23:00 "the next full
+  // hour" was tomorrow, and the new event landed on the next day.
+  test('a new event starts the next full hour today, 9:00 on another day, and stays on its day after 23:00', () {
+    final day = DateTime(2026, 12, 5);
+    expect(newEventStart(day, DateTime(2026, 12, 5, 14, 20)), DateTime(2026, 12, 5, 15));
+    expect(newEventStart(day, DateTime(2026, 12, 5, 0, 10)), DateTime(2026, 12, 5, 1));
+    expect(newEventStart(day, DateTime(2026, 12, 5, 23, 40)), DateTime(2026, 12, 5, 23));
+    expect(newEventStart(DateTime(2026, 12, 9), DateTime(2026, 12, 5, 23, 40)), DateTime(2026, 12, 9, 9));
+  });
 }
 
 String _weekday(DateTime d) => const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][d.weekday - 1];
