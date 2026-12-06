@@ -119,7 +119,17 @@ void main() {
     await google.close(force: true);
     await echo.close();
     await far.close(force: true);
-    await tmp.delete(recursive: true);
+    // On Windows another program (a virus scanner) can hold a file that was
+    // just written for a moment: try again for a few seconds (as the lab
+    // tests do); a folder left behind in the temp folder fails no test.
+    for (var i = 0; i < 25; i++) {
+      try {
+        await tmp.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
   });
 
   test('it listens on 127.0.0.1 only by default', () {

@@ -406,7 +406,7 @@ D: music 13; E: HomeOps Web 14; ideas for 15 in the report).
   Its "Close the player" label also covered the whole player for a screen
   reader; it is its own small button now. Widget test for both.
 
-## 7f. Version 1.7.0 (5 December 2026)
+## 7f. Version 1.7.0 (5-6 December 2026)
 
 The owner's list of 5 December (8 items), committed in two parts (items
 1-6, then the website, item 7); item 8 answered in the report.
@@ -478,6 +478,24 @@ The owner's list of 5 December (8 items), committed in two parts (items
   next full hour", which after 23:00 is midnight of the next day. It now
   starts at 23:00 on the chosen day (`newEventStart`), with a test that
   uses fixed times instead of the clock.
+- **Found on the emulator (music buttons).** In the second release run
+  Android 11 showed the music notification with the song but no buttons.
+  audio_service finds its button pictures with `getIdentifier()` from
+  names that only the Dart code holds, so the release build's resource
+  shrinker removed all seven `audio_service_*` drawables (`aapt2 dump
+  resources` listed none), and Android's media controls skip an action
+  without an icon. `android/app/src/main/res/raw/keep.xml` now keeps
+  `@drawable/audio_service_*`; `test/services/android_release_resources_test.dart`
+  checks that every drawable named from Dart is kept (it fails on the old
+  file). On the emulator the notification panel, Quick Settings (with the
+  progress bar) and the lock screen then showed the buttons, and Pause,
+  Next and Play worked from there (`emu_s22_media_buttons.ps1`,
+  `emu_s22b_lock_screen.ps1`; the emulator image has its lock screen
+  switched off, so S22b switches the swipe lock on).
+- **Found in the packages (old web page).** Flutter's build folders kept
+  the files of the removed 1.6 web page asset, so the first release run's
+  APK and zip still held `assets/web/`. The six old folders were deleted
+  and the packages built again; the release run checks the zip for it.
 - **Apple Health (8).** Apple lists HealthKit only for the paid developer
   programmes; the owner's iPhone confirmed the signature lacks it. The
   message now says so; a Shortcuts automation is offered as a free way.

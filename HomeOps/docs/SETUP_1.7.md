@@ -63,7 +63,9 @@ your devices. The website has no data of its own: it gets everything from
 the encrypted sync, like a new phone (it does not ask for the passphrase).
 
 1. In HomeOps (as the admin): **Settings → Accounts → HomeOps Web** →
-   **Server**: C1 → **Connect**. HomeOps sends C1 the settings over its own
+   **Server**: C1 → **Connect**. (If the admin's sign-in is not set up yet,
+   HomeOps asks for it first: **Settings → Users → Set up the admin's
+   sign-in**; the website asks for that user name and password.) HomeOps sends C1 the settings over its own
    SSH connection: the admin's user name and password hash (never the
    password), the sync's key, your Google sign-in for the website, and the
    addresses of your servers, Home Assistant and Navidrome. Only those

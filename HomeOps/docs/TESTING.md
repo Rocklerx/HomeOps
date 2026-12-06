@@ -2,23 +2,85 @@
 
 ## Latest result
 
-Run on 2 December 2026 (evening) on the development PC (Windows 11, Flutter
-3.50.1), `flutter test --concurrency=1`, version 1.6.0 (commit 42e288f):
+Run on 6 December 2026 (night) on the development PC (Windows 11, Flutter
+3.50.1), `flutter test --concurrency=1`, version 1.7.0 (commit ba98159,
+the two test clean-ups after it and the `keep.xml` fix for the music
+notification's buttons with its test):
 
-**423 tests: 415 passed, 0 failed, 8 skipped.** The unit and widget tests
-(366 passed, 8 skipped) and the lab tests (49 passed) ran separately. The
-eight skipped ones are the Liquid Glass pixel tests, which need the Impeller
+**444 tests: 436 passed, 0 failed, 8 skipped.** The unit, widget and
+HomeOps Web core tests (387 passed, 8 skipped, 03:03-03:06, with the lab
+running for the one browser-path test that needs it) and the lab tests
+(49 passed, in the release run at 00:42-00:44) ran separately. The eight
+skipped ones are the Liquid Glass pixel tests, which need the Impeller
 renderer; run with `flutter test --enable-impeller
-test/ui/glass_refraction_test.dart` all eight passed. The logs are in
-[`test-reports/2026-12-02-unit-widget-tests-1.6.0.log`](test-reports/2026-12-02-unit-widget-tests-1.6.0.log),
-[`test-reports/2026-12-02-lab-tests-1.6.0.log`](test-reports/2026-12-02-lab-tests-1.6.0.log)
+test/ui/glass_refraction_test.dart` all eight passed. In the release run
+itself one HomeOps Web core test failed only in its clean-up (Windows held
+a file of its temporary folder for a moment: "being used by another
+process"); its clean-up now tries again for a few seconds, like the lab
+tests', and the run above passed. The logs are in
+[`test-reports/2026-12-06-unit-widget-tests-1.7.0.log`](test-reports/2026-12-06-unit-widget-tests-1.7.0.log),
+[`test-reports/2026-12-06-lab-tests-1.7.0.log`](test-reports/2026-12-06-lab-tests-1.7.0.log)
 and
-[`test-reports/2026-12-02-impeller-glass-1.6.0.log`](test-reports/2026-12-02-impeller-glass-1.6.0.log)
+[`test-reports/2026-12-06-impeller-glass-1.7.0.log`](test-reports/2026-12-06-impeller-glass-1.7.0.log)
 (on the development PC; test reports are not in the public repository).
-Earlier: 1.5.1: 351 of 358 with 7 skipped, 1.5.0: 343 of 350 with 7
+Earlier: 1.6.0: 415 of 423 with 8 skipped, 1.5.1: 351 of 358 with 7 skipped, 1.5.0: 343 of 350 with 7
 skipped, 1.4.0: 311 of 316 with 5 skipped, 1.3.1: 295 of 297 with 2
 skipped, 1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205
 of 205, 1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed.
+
+New in 1.7.0 (the owner's list of 5 December):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Apple TV way: Home is kept; ways up to 80 steps are saved, longer ones refused with the reason (the old way no longer stays silently); Reset deletes the way (synced) | `test/services/home_test.dart` | 1 new | no |
+| Apple TV way playback against the stand-in: the way goes in pieces that end at every OK, Home and Back (Menu), with a pause after each such piece (1 s in the app); the arrows in between go together | `test/services/home_test.dart` | 1 new | no |
+| Music in the system player, with a stand-in player: the whole queue goes to the player, which goes on by itself, and a song that ends counts as played; the lock screen and notification buttons do what HomeOps' own buttons do; a pause from outside HomeOps (a call, a headset) shows in the player; the speaker button opens the system's own choice of speakers | `test/services/music_test.dart` | 4 new, 3 removed (the Home Assistant speakers and the Echo by Bluetooth) | no |
+| Looks and app icons: every look readable in dark and in light (text 7:1, grey text 4.5:1, buttons 3:1); Neon is the 1.0-1.6 theme value by value; a look changes the whole app and its light behind the pages can be switched off; picking a look or switching its light keeps the page where it was (found on the emulator); ten app icons, picking one asks the system and marks it; no icon change on Windows and in a browser | `test/ui/looks_icons_test.dart` | 6 | no |
+| HomeOps Web core: 127.0.0.1 by default; anonymous visitors get only the sign-in page (401 with the gate's `WWW-Authenticate` for everything else, `Referrer-Policy: same-origin`); the admin's sign-in against the app's PBKDF2 hash, another site's or a hidden (`null`) Origin refused, wrong passwords slowed down; the cookie HttpOnly, Secure, SameSite=Strict, Sign out ends it; no settings or a new admin password: no sign-in, old sessions end; the session's sync key, Google tokens without the refresh token; the SSH relay only to the servers the app sent; the proxy only to the origins the app sent, song ranges exact; no way out of the site folder, 304 and gzip; settings checked; the same PBKDF2 as the app | `test/web_core/core_server_test.dart` | 11 | no |
+| HomeOps Web, the browser's own code paths through the real core with the session cookie: the session; Home Assistant's WebSocket client; a Home Assistant address the app did not send is refused with the core's reason; the Subsonic client over the proxy; an SSH address the app did not send is refused; the app's connection manager reaches the lab through the relay | `test/web_core/web_path_test.dart` | 6 | the last one |
+| A new calendar event after 23:00 stays on its day | `test/ui/calendar_ui_test.dart` | 1 new | no |
+| The Android release build keeps every notification icon that the Dart code names (the music notification's buttons, found on the emulator) | `test/services/android_release_resources_test.dart` | 1 | no |
+| Removed with the 1.6 HomeOps Web: `test/services/web_access_test.dart` (5), `test/ui/web_access_panel_test.dart` (2) | | -7 | |
+
+What the 1.7.0 runs found (all fixed before the release build):
+
+- in the local browser check (headless Edge against the core with stand-in
+  settings): the core's `Referrer-Policy: no-referrer` made Edge send the
+  sign-in form with `Origin: null`, which the sign-in rightly refuses, so
+  nobody could sign in from a real browser. The core now sends
+  `same-origin`; a test checks it and that `Origin: null` is still refused;
+- the release run started at 23:00 and the Calendar widget test failed: a
+  new event on today's page starts "the next full hour", which after 23:00
+  is midnight, the next day. It now starts at 23:00 on the chosen day; a
+  test with fixed times covers it;
+- on the emulator (S21): picking a look with a soft light (from Neon) or
+  switching the light made the Settings page jump back to its top. The
+  page's body had another shape with the light, so it was built anew; it
+  is now always the same. The new widget test fails on the old code
+  (scrolled to 323, then 0);
+- on the emulator (S20 run 2): Android 11 showed the music notification
+  with the song but **without its buttons**. The release build's resource
+  shrinker had removed audio_service's button pictures (the plugin looks
+  them up by name, which the shrinker cannot see), and Android leaves out
+  a notification button that has no picture (the APK's resource table had
+  none of the 7 `audio_service_*` pictures). `android/app/src/main/res/raw/keep.xml`
+  now keeps them; the new test fails with the old `keep.xml`
+  ("@drawable/audio_service_skip_previous is only named from Dart") and
+  passes with the new one; both APKs now hold the 7 pictures, and S22 and
+  S22b below show the buttons working in the notification panel, in Quick
+  Settings and on the lock screen;
+- the release packages of run 1 still held the 1.6 HomeOps Web page
+  (`flutter_assets/assets/web/`): Flutter's build folders keep the files of
+  an asset that was removed. The six old folders were deleted and the
+  packages built again; the APK and the portable zip of the release have
+  no `assets/web/` and all ten app icon pictures;
+- test faults: the new browser-path SSH test needed the interactive
+  host-key approval that the lab tests use; the start-page test expected
+  the calendar day where the app (rightly) uses the medicine day, which
+  starts at 2:00 AM, and no dose shows before 06:00, so it failed when run
+  at 00:12 (it now uses the medicine day and show times of 02:00); a HomeOps
+  Web core test's clean-up met a file Windows still held (it now tries
+  again).
 
 New in 1.6.0 (the owner's list of 1-2 December):
 
@@ -238,6 +300,37 @@ toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
 
 1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
 Fire HD 10 Plus): install, start and the same screens, no crash.
+
+### 1.7.0 on the Android 11 emulator
+
+1.7.0 (x86_64 build of the release code, versionName 1.7.0, versionCode 12)
+on a fresh emulator: S2 (lab server), S10, S14 and S16 against the
+stand-in Home Assistant; S17 against the stand-in set to report nothing,
+like the owner's Apple TV; S18 and S19 against the stand-in Navidrome; and
+the new `emu_s20_v170.ps1` for the 1.7.0 list. The stand-in Home Assistant
+now logs when each call arrived, so the pauses of the Bluetooth way could
+be measured. Run 1: chain_170, 23:18-23:57 on 5 December (commit f039f76);
+its last S20 section was repeated on its own (S21, 00:13-00:15), which
+found the page jump of the looks (fixed); run 2: chain_170 again,
+00:48-01:30 on 6 December (commit ba98159), which found the notification
+without buttons (fixed). With that fix: chain_170b, 02:13-02:19 (S2, then
+the new `emu_s22_media_buttons.ps1`: the buttons in the notification
+panel and in Quick Settings, and the soft light switch), and chain_170c,
+02:53-02:57 (S2, then `emu_s22b_lock_screen.ps1`: the lock screen; this
+emulator image starts with the lock screen switched off, so S22b switches
+the swipe lock on first and checks that the lock screen really shows).
+Screenshots `v1*.png` in the toolchain logs.
+
+| Check | Result |
+|---|---|
+| Apple TV way (item 1) | **Reset** asked "Delete the recorded way?", and after Delete the way was gone (the card offered "Record the way" again). Recorded Down, OK, **TV / Home**, Down: Home is in the steps; saved. The **Bluetooth** button then sent, after Settings and Up x12, the way in three pieces: `[down, select]` at 23:53:21.513, `home` at 23:53:22.525, `down` at 23:53:23.534, so **1.01 s after OK and 1.01 s after Home** (run 2: the same, 01:26:01.185, 01:26:02.197, 01:26:03.205). In S17 (stand-in like the owner's Apple TV) **Record again** opened Settings once, Up x12 once, 0 Back presses, and the new way was saved and sent |
+| Music goes on by itself (item 2) | S18: First Song played, then the second started by itself (its stream asked, "played" reported). S20: Album One from First Song, then the **Home key and the screen off**: 16 s later the second and the third song had been asked for by the phone's player, and the system's media session said `active=true state=2` (paused at the end of the album, title Third Song); before that `state=3` (playing) with title Second Song (the same in run 2) |
+| Lock screen and notification controls (item 3) | Android's media session belongs to HomeOps (`dumpsys media_session`), with the song's title; a media notification of HomeOps is there (`dumpsys notification`); the notification shade shows the song. Run 2 showed it **without buttons** (fixed, see above). With the fix, S22: the notification panel shows Previous, Play and Next; Next changed the song (Third Song to First Song, the album on Repeat all), Previous then started First Song again (the album's first song, as HomeOps' own Previous does), and the player played (`state=3`); Quick Settings shows the full player with the progress bar (00:03 of 00:06) and Previous, Pause, Next and Stop. S22b, on the lock screen (`mKeyguardShowing=true`): the song with Previous, Pause and Next; Pause paused (`state=2`), Next went from Second Song to Third Song, all while locked. The media keys reach HomeOps' player. audio_service 0.18.19 takes Android's hardware play and pause keys as a headset click, that is play / pause in turn, on purpose (its `AudioService.java`: Android sends a headset click as those keys), so with the album ended the "pause" key started it again and the "play" key paused it. Its own notification and lock-screen buttons use other key codes and arrive as exactly play or pause; HomeOps maps those to its own buttons (unit test in `music_test.dart`) |
+| Speaker button (item 4) | "Speaker: this device. Opens the system's choice of speakers." opened Android 11's media output panel (`com.android.settings/.MediaOutputSlice` in front, HomeOps behind it); Back returns to the player |
+| Looks and soft light (item 6) | Run 2, after a small scroll: Ocean picked, marked as chosen and Neon not, and **the page stayed** (Ocean at y 1178 before and after; in run 1 it jumped to the top). The soft light switch: in S20 the tap landed on the mini player, which half covered the switch's row, and opened the player (a fault of the script); S22 tapped it above the mini player: on to off and on again, the page stayed both times (y 1356). Back to Neon |
+| App icon (item 5) | Run 2: App icon Sunset showed the note "The home screen shows "Sunset"", Android's launcher entry for Sunset was on and Classic's off, HomeOps kept running and marked Sunset as chosen; the launcher entry then started HomeOps; Classic again: chosen, Sunset off. (In run 1 and S21 the script did not get to the icons.) |
+| The earlier checks (1.3 to 1.6) | S2: the lab server added through the screens, host key trusted, connected. S10: Home Assistant, devices, a switch confirmed, the Apple TV opening Neptune, scenes. S14: start page, servers summary and meters, Apple TV power confirmed, Purple confirmed, a colour of his own, a scene time. S16: tab order, start page, Messages from the bell with a way back, History, Calendar and Weather from "Today", medicines shown from their time and gone 4 s after logging, More -> Medicines and a past day, the Apple TV's now playing, volume, remote, recorded way and Bluetooth button, the 24-hour switch, the Apple Health card. S17: no Take a break, 12 greetings, YouTube and Neptune "sent". S18: account menu, night clock above the tab bar, Tasks, layout, music, users (admin, guest, admin again). S19: the full player, Play at the end of the album starts the last song again (in run 1 its first steps typed into the Music server form again, in run 2 they waited for the library while HomeOps showed another page: faults of the script, as in 1.6.0) |
+| Crash check | no HomeOps crash, no FATAL exception and no Flutter error in the log, in both runs, in S21, S22 and S22b |
 
 ### 1.6.0 on the Android 11 emulator
 

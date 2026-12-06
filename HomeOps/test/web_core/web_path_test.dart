@@ -111,7 +111,15 @@ void main() {
     await core.stop();
     await ha.stop();
     await music.close(force: true);
-    await tmp.delete(recursive: true);
+    // Another program can hold a just-written file for a moment (Windows).
+    for (var i = 0; i < 25; i++) {
+      try {
+        await tmp.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
   });
 
   test('the session gives the sync key and the website\'s device', () async {

@@ -91,22 +91,10 @@ the switches hide a part. Synced to your devices.
      HomeOps choose the phone's name in the list the first time.
    - **This device**: back to the phone.
 
-## 7. HomeOps Web (like WhatsApp Web)
+## 7. HomeOps Web
 
-The start page, Home, Music and the medicine log in a browser. A HomeOps on
-a **Windows PC that stays on** serves the page and does the work. It is
-reachable only from your own devices in your tailnet:
-
-1. On that PC: install Tailscale and sign in (free).
-2. HomeOps on that PC: **Settings → Accounts → HomeOps Web** → switch it
-   **on** (it listens on this PC only, 127.0.0.1, port 47800).
-3. Under **Who may use it**, add your Tailscale login (the account you sign
-   in to Tailscale with) as you, and your wife's as her HomeOps user.
-4. Once, in a terminal on that PC: `tailscale serve --bg 47800`. Tailscale
-   shows the address, `https://<this PC>.<your tailnet>.ts.net`.
-5. Open that address on any of your devices in the tailnet.
-
-Do **not** use Tailscale Funnel for it (Funnel is public; HomeOps Web
-refuses its visitors). A login that is not in the list gets "may not use
-HomeOps Web". Phones and tablets cannot serve it (Tailscale Serve is not
-available there), but they can open it.
+The 1.6 HomeOps Web (served by the Windows app) was replaced in 1.7.0 by
+the whole app in the browser, served by your home server: see
+[SETUP_1.7.md](SETUP_1.7.md). If you had shared the 1.6 one with
+`tailscale serve` on a PC, `tailscale serve status` on that PC shows it and
+`tailscale serve reset` ends it.

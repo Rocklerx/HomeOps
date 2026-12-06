@@ -1,6 +1,6 @@
 # HomeOps 1.7.0 (build 12)
 
-Released 5 December 2026. Install it over any earlier version (1.0.x to
+Released 6 December 2026. Install it over any earlier version (1.0.x to
 1.6.0); your servers, history, stored credentials, medicines, smart-home
 devices, scenes, users and sync settings are kept. 1.7.0 is your list of 5
 December. The one-time steps are in `SETUP_1.7.md`.
