@@ -219,9 +219,13 @@ class WebLinkService {
   static String siteAsset(String version) => 'HomeOps-Web-$version-site.tar.gz';
   static bool releaseHasSite(ReleaseInfo r) => r.assets.containsKey(coreAsset(r.version)) && r.assets.containsKey(siteAsset(r.version));
 
-  /// Runs on the server (sh, from stdin): checks the files against the
-  /// checksums HomeOps sent, swaps them in, restarts the core and asks the
-  /// website as an anonymous visitor (the same steps as the 1.7.0 set-up).
+  /// Runs on the server (sh, from stdin), in the order of the 1.7.0 set-up
+  /// (docs/BUILDING.md): checks the files against the checksums HomeOps
+  /// sent; puts the new core in place with an EMPTY site and restarts it;
+  /// asks the website as an anonymous visitor ("empty" lines) and only when
+  /// every answer is the sign-in gate's own refusal puts the new site in and
+  /// asks again ("site" lines). Whenever an answer is not the gate's, the
+  /// website is stopped before anything is reported (GATE_OPEN).
   @visibleForTesting
   static const updateScript = r'''
 set -eu
@@ -229,43 +233,85 @@ umask 077
 W="$HOME/.homeops-web"
 cd "$W/incoming"
 sha256sum -c SHA256SUMS.txt
-install -m 700 homeops-web-core "$W/bin/homeops-web-core.new"
-mv -f "$W/bin/homeops-web-core.new" "$W/bin/homeops-web-core"
-rm -f homeops-web-core
-rm -rf "$W/site.new"
+rm -rf "$W/site.new" "$W/site.old"
 mkdir -m 700 "$W/site.new"
 tar -xzf homeops-web-site.tar.gz -C "$W/site.new"
 test -f "$W/site.new/index.html"
 test -f "$W/site.new/main.dart.js"
-rm -rf "$W/site.old"
+install -m 700 homeops-web-core "$W/bin/homeops-web-core.new"
+mv -f "$W/bin/homeops-web-core.new" "$W/bin/homeops-web-core"
+rm -f homeops-web-core homeops-web-site.tar.gz SHA256SUMS.txt
 mv "$W/site" "$W/site.old"
+mkdir -m 700 "$W/site"
+answer() {
+  curl -s -m 10 -o /dev/null -D - "http://127.0.0.1:47900$1" | tr -d '\r' | grep -iE '^(HTTP/|location:|www-authenticate:)' | tr '\n' ' '
+}
+gate() {
+  ok=1
+  for p in / /main.dart.js /api/web/session /login; do
+    a=$(answer "$p" || true)
+    printf '%s %s -> %s\n' "$1" "$p" "$a"
+    case "$p" in
+      /) { printf '%s' "$a" | grep -qE '^HTTP/[^ ]+ 30[23] ' && printf '%s' "$a" | grep -qi 'location: /login'; } || ok=0 ;;
+      /login) printf '%s' "$a" | grep -qE '^HTTP/[^ ]+ 200 ' || ok=0 ;;
+      *) { printf '%s' "$a" | grep -qE '^HTTP/[^ ]+ 401 ' && printf '%s' "$a" | grep -qi 'www-authenticate: Session realm="HomeOps Web"'; } || ok=0 ;;
+    esac
+  done
+  [ "$ok" = 1 ]
+}
+closed() {
+  docker stop homeops-web >/dev/null 2>&1 || true
+  echo "GATE_OPEN $1: HomeOps Web was stopped"
+  exit 0
+}
+docker restart homeops-web >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 2
+  answer /login | grep -qE '^HTTP/[^ ]+ 200 ' && break
+done
+gate empty || closed empty
+rmdir "$W/site"
 mv "$W/site.new" "$W/site"
 rm -rf "$W/site.old"
-rm -f homeops-web-site.tar.gz SHA256SUMS.txt
-docker restart homeops-web >/dev/null
-sleep 4
-for p in / /main.dart.js /api/web/session /login; do
-  printf '%s -> ' "$p"
-  curl -s -m 10 -o /dev/null -D - "http://127.0.0.1:47900$p" | grep -iE '^(HTTP/|location:|www-authenticate:)' | tr -d '\r' | tr '\n' ' '
-  echo
-done
+gate site || closed site
 echo UPDATE_DONE
 ''';
 
-  /// The script's answers: null when the website runs and lets nobody in
-  /// without the sign-in, else what is wrong.
+  /// The gate's own refusal (core_server.dart `_denied`): a 401 with this
+  /// header; anything else (a bare 401 included) is not proof of the gate.
+  static const gateHeader = 'www-authenticate: Session realm="HomeOps Web"';
+
+  /// The script's answers: null when the website runs and refused every
+  /// anonymous visit with the gate's own answers, before and after the new
+  /// site went in; else what is wrong. A text starting with "STOP" means the
+  /// website must not stay up ([updateSite] stops it if the script did not).
   static String? siteCheck(String out) {
+    String answer(String phase, String path) =>
+        RegExp('^${RegExp.escape('$phase $path')} -> (.*)\$', multiLine: true).firstMatch(out)?.group(1)?.trim() ?? '';
+    // The paths whose anonymous answer was not the gate's.
+    List<String> notGate(String phase) {
+      final root = answer(phase, '/');
+      return [
+        if (!RegExp(r'HTTP/\S+ 200').hasMatch(answer(phase, '/login'))) '/login',
+        if (!RegExp(r'HTTP/\S+ 30[23]').hasMatch(root) || !root.toLowerCase().contains('location: /login')) '/',
+        for (final p in ['/main.dart.js', '/api/web/session'])
+          if (!RegExp(r'HTTP/\S+ 401').hasMatch(answer(phase, p)) || !answer(phase, p).toLowerCase().contains(gateHeader.toLowerCase())) p,
+      ];
+    }
+
+    final opened = RegExp(r'^GATE_OPEN (\w+)', multiLine: true).firstMatch(out);
+    if (opened != null) {
+      final phase = opened.group(1)!;
+      final silent = ['/', '/main.dart.js', '/api/web/session', '/login'].every((p) => answer(phase, p).isEmpty);
+      if (silent) return 'HomeOps Web did not start on the server after the update, so it was stopped there. Nothing of it is reachable now.';
+      return 'STOP: the new website did not refuse visitors who are not signed in (${notGate(phase).join(', ')}), so it was stopped on the server'
+          '${phase == 'empty' ? ' before its pages went in' : ''}. Nothing of it is reachable now.';
+    }
     if (!out.contains('UPDATE_DONE')) return 'The update on the server did not finish.';
-    String? answer(String path) => RegExp('^${RegExp.escape(path)} -> (.*)\$', multiLine: true).firstMatch(out)?.group(1);
-    final login = answer('/login');
-    if (login == null || !RegExp(r'HTTP/\S+ 200').hasMatch(login)) return 'The website\'s sign-in page does not answer (${login?.trim() ?? 'nothing'}).';
-    final root = answer('/');
-    final open = [
-      if (root == null || !RegExp(r'HTTP/\S+ 30[23]').hasMatch(root) || !RegExp('location: /login', caseSensitive: false).hasMatch(root)) '/',
-      for (final p in ['/main.dart.js', '/api/web/session'])
-        if (!RegExp(r'HTTP/\S+ 401').hasMatch(answer(p) ?? '')) p,
-    ];
-    if (open.isNotEmpty) return 'STOP: the website does not refuse visitors who are not signed in (${open.join(', ')}). Disconnect it until this is fixed.';
+    for (final phase in ['empty', 'site']) {
+      final which = notGate(phase);
+      if (which.isNotEmpty) return 'STOP: the website does not refuse visitors who are not signed in (${which.join(', ')}).';
+    }
     return null;
   }
 
@@ -305,14 +351,22 @@ echo UPDATE_DONE
       final put = await conn.run('cat > "\$HOME/$folder/incoming/SHA256SUMS.txt" && echo HOMEOPS_WEB_OK', input: sums, timeout: const Duration(seconds: 30));
       if (!put.stdout.contains('HOMEOPS_WEB_OK')) throw 'the checksums could not be written (${put.stderr.trim()})';
       busy('Updating the website on ${t.name}…');
-      final up = await conn.run('sh -s', input: updateScript, timeout: const Duration(minutes: 4));
+      // (No CR: a Windows checkout may give this file CRLF line ends.)
+      final up = await conn.run('sh -s', input: updateScript.replaceAll('\r', ''), timeout: const Duration(minutes: 4));
       problem = siteCheck(up.stdout);
       if (problem == null) {
         _s.settingsRepo.set(versionKey, r.version);
         log.i('web', 'HomeOps Web updated to ${r.version}');
       } else {
         log.w('web', 'HomeOps Web update: $problem | ${up.stderr.trim()}');
-        if (!up.stdout.contains('UPDATE_DONE') && up.stderr.trim().isNotEmpty) problem = '$problem (${up.stderr.trim().split('\n').last})';
+        if (problem.startsWith('STOP') && !up.stdout.contains('GATE_OPEN')) {
+          // The script let it run, this check did not: stopped from here.
+          final stop = await conn.run('docker stop homeops-web >/dev/null && echo HOMEOPS_WEB_STOPPED', timeout: const Duration(seconds: 60));
+          problem = stop.stdout.contains('HOMEOPS_WEB_STOPPED')
+              ? '$problem It was stopped on the server.'
+              : '$problem It could not be stopped from here: on the server run "docker stop homeops-web".';
+        }
+        if (!up.stdout.contains('UPDATE_DONE') && !up.stdout.contains('GATE_OPEN') && up.stderr.trim().isNotEmpty) problem = '$problem (${up.stderr.trim().split('\n').last})';
       }
     } catch (e) {
       problem = 'HomeOps Web was not updated: ${e is UpdateException ? e.message : e}';

@@ -142,10 +142,12 @@ void main() {
     expect(r.$2['location'], '/login');
     r = await req('GET', '/main.dart.js');
     expect(r.$1, HttpStatus.unauthorized);
-    expect(r.$2['www-authenticate'], contains('HomeOps Web'));
+    // Exactly the header the website update looks for (WebLinkService.gateHeader).
+    expect(r.$2['www-authenticate'], 'Session realm="HomeOps Web"');
     expect(r.$3, isNot(contains('console.log')));
     r = await req('GET', '/api/web/session');
     expect(r.$1, HttpStatus.unauthorized);
+    expect(r.$2['www-authenticate'], 'Session realm="HomeOps Web"');
     expect(r.$3, isNot(contains(key)));
     r = await req('POST', '/api/web/google-token', originHeader: origin());
     expect(r.$1, HttpStatus.unauthorized);

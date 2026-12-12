@@ -262,19 +262,40 @@ void main() {
     expect(iss, contains("ExpandConstant('{param:update|0}') = '1'"), reason: 'the Setup opens HomeOps again after /update=1');
   });
 
-  test('HomeOps Web: after the update the website must answer and still refuse visitors who are not signed in', () {
-    const good = '/ -> HTTP/1.1 303 See Other location: /login \n'
-        '/main.dart.js -> HTTP/1.1 401 Unauthorized www-authenticate: Cookie realm="HomeOps Web" \n'
-        '/api/web/session -> HTTP/1.1 401 Unauthorized \n'
-        '/login -> HTTP/1.1 200 OK \n'
-        'UPDATE_DONE\n';
+  test('HomeOps Web: the update must show the gate refusing anonymous visitors, before and after the new site goes in', () {
+    // What the core answers without a session (core_server.dart _denied).
+    String phase(String p) => '$p / -> HTTP/1.1 303 See Other location: /login \n'
+        '$p /main.dart.js -> HTTP/1.1 401 Unauthorized www-authenticate: Session realm="HomeOps Web" \n'
+        '$p /api/web/session -> HTTP/1.1 401 Unauthorized www-authenticate: Session realm="HomeOps Web" \n'
+        '$p /login -> HTTP/1.1 200 OK \n';
+    final good = '${phase('empty')}${phase('site')}UPDATE_DONE\n';
     expect(WebLinkService.siteCheck(good), isNull);
     expect(WebLinkService.siteCheck(good.replaceFirst('UPDATE_DONE', '')), contains('did not finish'));
-    expect(WebLinkService.siteCheck(good.replaceFirst('/main.dart.js -> HTTP/1.1 401 Unauthorized', '/main.dart.js -> HTTP/1.1 200 OK')), startsWith('STOP'));
+    // Open, or a refusal that is not the gate's (a bare 401 proves nothing).
+    expect(WebLinkService.siteCheck(good.replaceFirst('site /main.dart.js -> HTTP/1.1 401 Unauthorized', 'site /main.dart.js -> HTTP/1.1 200 OK')), allOf(startsWith('STOP'), contains('/main.dart.js')));
+    expect(WebLinkService.siteCheck(good.replaceFirst('empty /api/web/session -> HTTP/1.1 401 Unauthorized www-authenticate: Session realm="HomeOps Web"', 'empty /api/web/session -> HTTP/1.1 401 Unauthorized')),
+        allOf(startsWith('STOP'), contains('/api/web/session')));
     expect(WebLinkService.siteCheck(good.replaceFirst('location: /login', '')), startsWith('STOP'));
-    expect(WebLinkService.siteCheck(good.replaceFirst('/login -> HTTP/1.1 200 OK', '/login -> ')), contains('sign-in page does not answer'));
-    expect(WebLinkService.updateScript, contains('sha256sum -c SHA256SUMS.txt'), reason: 'the server checks the files again');
-    expect(WebLinkService.updateScript, contains('docker restart homeops-web'));
-    expect(WebLinkService.updateScript, isNot(contains('0.0.0.0')));
+    expect(WebLinkService.siteCheck(good.replaceFirst('empty /login -> HTTP/1.1 200 OK', 'empty /login -> ')), allOf(startsWith('STOP'), contains('/login')));
+    // The script found it open and stopped the website itself.
+    final open = '${phase('empty').replaceFirst('empty /main.dart.js -> HTTP/1.1 401 Unauthorized', 'empty /main.dart.js -> HTTP/1.1 200 OK')}GATE_OPEN empty: HomeOps Web was stopped\n';
+    expect(WebLinkService.siteCheck(open), allOf(startsWith('STOP'), contains('/main.dart.js'), contains('stopped on the server before its pages went in')));
+    const silent = 'empty / -> \nempty /main.dart.js -> \nempty /api/web/session -> \nempty /login -> \nGATE_OPEN empty: HomeOps Web was stopped\n';
+    expect(WebLinkService.siteCheck(silent), contains('did not start'));
+
+    final s = WebLinkService.updateScript;
+    expect(s, contains('sha256sum -c SHA256SUMS.txt'), reason: 'the server checks the files again');
+    expect(s, isNot(contains('0.0.0.0')));
+    expect(s, isNot(contains('\r')));
+    // The order: core with an empty site, the gate's refusal, then the site.
+    final restart = s.indexOf('docker restart homeops-web');
+    final empty = s.indexOf('gate empty || closed empty');
+    final siteIn = s.indexOf(r'mv "$W/site.new" "$W/site"');
+    expect(s.indexOf(r'mkdir -m 700 "$W/site"' '\n'), allOf(greaterThan(0), lessThan(restart)));
+    expect(restart, lessThan(empty));
+    expect(empty, lessThan(siteIn));
+    expect(siteIn, lessThan(s.indexOf('gate site || closed site')));
+    expect(s, contains('docker stop homeops-web'), reason: 'fail-closed when the gate does not refuse');
+    expect(s, contains(WebLinkService.gateHeader.substring(WebLinkService.gateHeader.indexOf('Session'))));
   });
 }

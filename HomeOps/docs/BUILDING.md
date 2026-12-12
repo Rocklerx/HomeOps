@@ -184,8 +184,9 @@ The core listens on 127.0.0.1 only. Share it in the tailnet with
 updating, start the core first with an empty `site/` and check that an
 anonymous `curl -i http://127.0.0.1:47900/main.dart.js` answers 401 with
 `WWW-Authenticate: Session realm="HomeOps Web"`; only then copy the site.
-To update, replace `bin/homeops-web-core` and `site/`, then `docker restart
-homeops-web`.
+An update keeps the same order: the new `bin/homeops-web-core` with an
+empty `site/`, `docker restart homeops-web`, the anonymous check, then the
+new site; since 1.8 the app does this (below).
 
 ## Releases and in-app updates (1.8)
 
@@ -213,8 +214,14 @@ list; anything else is deleted. Then:
   /update=1` once HomeOps has closed, and the Setup opens HomeOps again;
 - the iPhone opens the release page (the IPA is installed with Sideloadly);
 - HomeOps Web on the server is updated from the app over SSH with the core
-  and the site of the same signed release, and the anonymous denial is
-  checked again afterwards.
+  and the site of the same signed release, in the order above: the new
+  core starts with an empty `site/`, an anonymous visit must get the
+  gate's own refusal (401 with `WWW-Authenticate: Session realm="HomeOps
+  Web"`, the start page a redirect to `/login`), only then the new site
+  goes in and the visit is repeated. Whenever an answer is not the gate's,
+  the script stops the container (`docker stop homeops-web`) and the app
+  says STOP (`WebLinkService.updateScript`; lab test
+  `test/integration/web_update_lab_test.dart`).
 
 The release key:
 
