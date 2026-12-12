@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -23,9 +22,9 @@ List<int> _sign(ed.SigningKey k, List<int> data) => utf8.encode('${base64.encode
 
 /// GitHub's stand-in: the newest release of Rocklerx/HomeOps and its files.
 class _GitHub {
-  _GitHub(this.key, {this.version = '1.8.1'});
+  _GitHub(this.key);
   final ed.SigningKey key;
-  String version;
+  String version = '1.8.1';
   int status = 200;
   final requests = <String>[];
   final files = <String, List<int>>{};

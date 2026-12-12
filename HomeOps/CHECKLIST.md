@@ -220,6 +220,22 @@ Status per requirement of the HomeOps specification.
 | Found in 1.7.0 testing: the packages of the first release run still held the removed 1.6 HomeOps Web page | Fixed | Flutter's build folders keep the files of a removed asset; the old folders were deleted and the packages built again (no `assets/web/` in the APK and the zip) |
 | Found in 1.7.0 testing: a new calendar event made on today's page after 23:00 landed on the next day | Fixed | "The next full hour" after 23:00 is midnight; a new event now starts at 23:00 on the chosen day (`newEventStart`). Found because the release tests ran at 23:04; a test with fixed times now covers it |
 
+## Added and fixed in 1.8.0 (owner's list, 6 Dec 2026; plan approved 12 Dec)
+
+| Item | Status | Notes |
+|---|---|---|
+| 1. Check for updates in the app (GitHub): a newer version is downloaded and installed from inside the app | Done (a real update can only be tried with the next release) | Settings → About → Updates, and once a day if switched on. Android: the system installer; Windows: the new Setup runs after HomeOps closes and opens it again; iPhone: the release page (Sideloadly stays); HomeOps Web on the server: one button. A file is kept only when its SHA-256 is in the release's `SHA256SUMS.txt` signed with the HomeOps release key (Ed25519), else it is deleted. Tests (12, none reach GitHub); emulator: "HomeOps 1.8.0 is the newest version" from GitHub (S26) |
+| 2. Search in Settings | Done | A box above the tabs; a result opens its tab, scrolls to the setting and outlines it, or opens its page (message rules, Home Assistant, users, music server, downloads, weather places). Tests; emulator S26: "timeout" → Servers → Connections |
+| 3. Forgot password for the admin sign-in | Done | "Forgot password?" asks for the sync passphrase, checked against the encrypted sync (offline: the copy kept on the device), then sets a new password. A device without the sync explains what to do; the website shows a hint only. Tests |
+| 4. Notifications with a sound; none on the iPhone | Done (not tried on the owner's phones) | Android: new channels with the phone's notification sound, a test button and a link to the phone's settings for HomeOps. iPhone: notifications from HomeOps, checked when iOS lets the app run in the background (at most every 20 minutes; not instant). Emulator S24: both channels with the default sound, the test notification posted. Which phone is silent is still to be answered |
+| 5. Sleep timer for music | Done | 15, 30, 45 minutes, 1 hour, 1 hour 30 minutes or the end of this song; the playing song finishes before the music stops (owner's rule), no fade. Tests; emulator S24 |
+| 6. Downloading music must not grow the app's size | Done | Downloads go to the app's data folder (Settings → Apps shows them as data, not app size), are left out of backups and are listed on Music → Downloaded; original or smaller files. Tests; emulator S24: an album downloaded, "3 songs · 281 KB" |
+| 7. Notification when a Home Assistant device goes offline | Done (not tried with the real Home Assistant) | A message after a device has been offline for 5 minutes (the rule "A home device is offline" in Messages → Rules, added to the default rules). Tests with a stand-in Home Assistant |
+| 8. CarPlay | Not done | The owner: "skip carplay for now" |
+| 9. Terminal: select all, copy and paste did not work properly, no cursor | Done (not tried on a real phone) | A visible cursor; Select all, Copy, Paste on the toolbar and in the menu after touch and hold or a double tap; a tap on the command line moves the cursor there; a tap brings the keyboard back; Ctrl+C copies when text is selected, otherwise stops the program; pasted line breaks are sent as Enter, more than one line asks first. Tests; emulator S23 and S28 with real finger touches: touch and hold → Copy → Paste arrived on the lab, a tap moved the cursor (the typed command came out right on the lab), the keyboard came back |
+| Found in 1.8.0 testing: a quick double tap selected the word but showed no menu | Fixed | xterm selects the word of a double tap whose second tap is shorter than 100 ms only when the finger lifts, after the terminal page had already decided "no selection"; the page now decides after the terminal's own gestures. Widget test (fails on the old code); emulator S28 |
+| Found in 1.8.0 testing: three download tests failed on Windows with "file in use" (errno 32) | Fixed | Deleting or renaming a just-written file can meet a scanner's lock on Windows; deletes and renames now try again for up to 3 seconds. The tests pass with the temporary folder on the other drive too |
+
 ## Terminal
 
 | Requirement | Status | Notes |
@@ -227,7 +243,7 @@ Status per requirement of the HomeOps specification.
 | Real PTY shell | Done | Integration test (`/dev/pts`, Ctrl+C, UTF-8, resize) |
 | Tabs | Done | Integration test (two tabs on one connection) |
 | Resizing | Done | Integration test (`stty size`) |
-| Copy and paste, full screen | Done (not auto-tested) | Implemented in the terminal screen; multi-line paste asks for confirmation |
+| Copy and paste, full screen | Done | Since 1.8.0: widget tests (toolbar, keys, right-click, touch and hold, double tap) and emulator checks with real finger touches; multi-line paste asks for confirmation |
 
 ## Files (SFTP)
 

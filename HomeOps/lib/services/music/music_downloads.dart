@@ -365,7 +365,7 @@ class MusicDownloads {
       throw const _Cancelled();
     }
     final target = File(p.join(directory, name));
-    await part.rename(target.path);
+    await _rename(part, target.path);
     final cover = s.coverArt == null ? null : await _saveCover(s.coverArt!, c);
     if (_disposed) return;
     // Without the heart: it changes on the server, the saved copy would not.
@@ -424,7 +424,13 @@ class MusicDownloads {
         final name = p.basename(e.path);
         if (files.contains(name) || name.endsWith('.part') || name.endsWith('.tmp') || name.startsWith('cover-')) await _delete(e);
       }
-      if (await dir.list().isEmpty) await dir.delete();
+      for (var i = 0; i < 6 && await dir.exists() && await dir.list().isEmpty; i++) {
+        try {
+          await dir.delete();
+        } on FileSystemException {
+          await Future<void>.delayed(Duration(milliseconds: 150 * (i + 1)));
+        }
+      }
     } catch (e) {
       log.w('music', 'Removing the downloads: $e');
     }
@@ -439,7 +445,7 @@ class MusicDownloads {
         final f = File(p.join(directory, indexName));
         final tmp = File('${f.path}.tmp');
         await tmp.writeAsString(json, flush: true);
-        await tmp.rename(f.path);
+        await _rename(tmp, f.path);
       } catch (e) {
         log.w('music', 'The list of downloads was not saved: $e');
       }
@@ -457,11 +463,31 @@ class MusicDownloads {
     }
   }
 
+  // Windows: another program (a virus scanner) may hold a new file for a
+  // moment; removing or renaming it then tries again for up to 3 seconds.
   static Future<void> _delete(File f) async {
-    try {
-      if (await f.exists()) await f.delete();
-    } catch (e) {
-      log.d('music', 'Not removed: ${p.basename(f.path)} ($e)');
+    for (var i = 0;; i++) {
+      try {
+        if (await f.exists()) await f.delete();
+        return;
+      } on FileSystemException catch (e) {
+        if (i >= 6) {
+          log.d('music', 'Not removed: ${p.basename(f.path)} ($e)');
+          return;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 150 * (i + 1)));
+      }
+    }
+  }
+
+  static Future<File> _rename(File from, String to) async {
+    for (var i = 0;; i++) {
+      try {
+        return await from.rename(to);
+      } on FileSystemException {
+        if (i >= 6) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 150 * (i + 1)));
+      }
     }
   }
 

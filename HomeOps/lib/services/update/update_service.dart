@@ -356,7 +356,7 @@ class UpdateService {
       throw UpdateException('$asset is not the file of the signed list (its checksum differs): it was removed, nothing is installed.');
     }
     await _delete(target);
-    await part.rename(target.path);
+    await _rename(part, target.path);
     progress?.call(got, total);
     log.i('update', '$asset downloaded and checked');
     return target;
@@ -371,10 +371,29 @@ class UpdateService {
 
   static Future<String> _sha256(File f) async => (await sha256.bind(f.openRead()).first).toString();
 
+  // Windows: a virus scanner may hold a new download (a Setup.exe above all)
+  // for a moment; removing or renaming it tries again for up to 3 seconds.
   static Future<void> _delete(File f) async {
-    try {
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
+    for (var i = 0;; i++) {
+      try {
+        if (await f.exists()) await f.delete();
+        return;
+      } on FileSystemException {
+        if (i >= 6) return;
+        await Future<void>.delayed(Duration(milliseconds: 150 * (i + 1)));
+      }
+    }
+  }
+
+  static Future<File> _rename(File from, String to) async {
+    for (var i = 0;; i++) {
+      try {
+        return await from.rename(to);
+      } on FileSystemException {
+        if (i >= 6) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 150 * (i + 1)));
+      }
+    }
   }
 
   static const _channel = MethodChannel('homeops/update');

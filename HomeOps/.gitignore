@@ -61,6 +61,8 @@ google-defines.json
 /releases/*.zip
 /releases/*.apk
 /releases/*.ipa
+# 1.8.0: the HomeOps Web core and site (release files, also not in git).
+/releases/HomeOps-Web-*
 # Working notes of the development PC (its setup and the owner's answers).
 /HOMEOPS_PROJECT_LOG.txt
 /docs/PLAN_1.3.md

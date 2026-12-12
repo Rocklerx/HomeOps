@@ -186,3 +186,48 @@ anonymous `curl -i http://127.0.0.1:47900/main.dart.js` answers 401 with
 `WWW-Authenticate: Session realm="HomeOps Web"`; only then copy the site.
 To update, replace `bin/homeops-web-core` and `site/`, then `docker restart
 homeops-web`.
+
+## Releases and in-app updates (1.8)
+
+```
+powershell -File scripts\make_release.ps1 -SigningKey <release key file>
+```
+
+(or with the `HOMEOPS_RELEASE_KEY` variable set to that file) gathers the
+packages, the two iPhone IPAs and the two HomeOps Web files in `releases\`,
+writes `SHA256SUMS.txt` and signs it: `SHA256SUMS.txt.sig` is the base64
+Ed25519 signature of that file, made by `tool/release_key.dart`. Without
+the key, or when signing fails, the script stops: such a release must not
+be published.
+
+The app (Settings → About → Updates, and once a day if that switch is on)
+asks GitHub for the newest release of Rocklerx/HomeOps and downloads only
+from github.com. It keeps a downloaded file only when `SHA256SUMS.txt.sig`
+checks out with a public key built into the app
+(`lib/services/update/release_keys.dart`) and the file's SHA-256 is in that
+list; anything else is deleted. Then:
+
+- Android hands the APK to the system installer (the user confirms;
+  Android refuses an APK that is not signed like the installed app);
+- Windows starts the Setup with `/SILENT /SUPPRESSMSGBOXES /NORESTART
+  /update=1` once HomeOps has closed, and the Setup opens HomeOps again;
+- the iPhone opens the release page (the IPA is installed with Sideloadly);
+- HomeOps Web on the server is updated from the app over SSH with the core
+  and the site of the same signed release, and the anonymous denial is
+  checked again afterwards.
+
+The release key:
+
+- is made once with `dart run tool/release_key.dart new <file>` (it refuses
+  an existing file and a path inside a code folder) and prints the public
+  key for `release_keys.dart`;
+- stays outside the repository: on the development PC in
+  `%USERPROFILE%\homeops-signing\`, next to the Android keystore, with a
+  copy kept somewhere safe. Without it no later release can be installed
+  from inside the app (the apps would have to be updated by hand once, with
+  a new key in them);
+- `dart run tool/release_key.dart verify releases\SHA256SUMS.txt` checks a
+  signature with the keys the app holds (prints `VERIFY_OK`).
+
+To change the key, one release carries both public keys and is signed with
+the old one; the next release can then be signed with the new one.

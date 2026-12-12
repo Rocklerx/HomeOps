@@ -477,33 +477,41 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
   void _pointerUp(PointerUpEvent e) {
     final at = _downAt;
     final t0 = _downTime;
-    final selected = _fingerSelected && s.viewController.selection != null;
     final byFinger = e.kind == PointerDeviceKind.touch;
-    _downAt = null;
-    _downTime = null;
-    _fingerDown = false;
-    _fingerSelected = false;
-    if (selected) {
-      // Touch and hold (or a double tap) selected text.
-      unawaited(_selectionMenu(e.position));
-      return;
-    }
     final tap = at != null &&
         t0 != null &&
         _downButtons == kPrimaryButton &&
         (e.position - at).distance < kTouchSlop &&
         DateTime.now().difference(t0) < kLongPressTimeout;
-    if (!tap) return;
-    // A finger on the command line puts the shell's cursor there.
-    if (byFinger) {
-      final cell = _cellAt(e.position);
-      if (cell != null) {
-        final n = cursorMoveForTap(s.terminal, cell);
-        if (n != 0) _moveCursor(n);
+    _downAt = null;
+    _downTime = null;
+    // Decided once this event has also reached the terminal's own gestures,
+    // which come after this listener: xterm selects the word of a quick
+    // double tap (a second tap shorter than its 100 ms press timeout) only
+    // when the finger lifts. Until then the finger still counts as down, so
+    // that selection opens the menu too (found on the emulator, 1.8.0).
+    scheduleMicrotask(() {
+      final selected = _fingerSelected && s.viewController.selection != null;
+      _fingerDown = false;
+      _fingerSelected = false;
+      if (!mounted) return;
+      if (selected) {
+        // Touch and hold (or a double tap) selected text.
+        unawaited(_selectionMenu(e.position));
+        return;
       }
-    }
-    // The soft keyboard again (also after it was closed with Back).
-    _input.currentState?.requestKeyboard();
+      if (!tap) return;
+      // A finger on the command line puts the shell's cursor there.
+      if (byFinger) {
+        final cell = _cellAt(e.position);
+        if (cell != null) {
+          final n = cursorMoveForTap(s.terminal, cell);
+          if (n != 0) _moveCursor(n);
+        }
+      }
+      // The soft keyboard again (also after it was closed with Back).
+      _input.currentState?.requestKeyboard();
+    });
   }
 
   void _setFont(double v) {

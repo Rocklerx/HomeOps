@@ -56,7 +56,14 @@ void main() {
   tearDown(() async {
     music.dispose();
     db.close();
-    await dir.delete(recursive: true);
+    // Windows: a virus scanner may hold a new file for a moment.
+    for (var i = 0; i < 10 && dir.existsSync(); i++) {
+      try {
+        await dir.delete(recursive: true);
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
   });
 
   Future<List<MusicSong>> album() async => (await music.client!.album('al-1')).songs;
@@ -101,6 +108,7 @@ void main() {
     final songs = await album();
     music.download([songs[1]]);
     await _until(() => downloads.isDownloaded('s2'));
+    await settled();
     final call = sub.calls.lastWhere((c) => c.$1 == 'stream');
     expect(call.$2, containsPair('id', 's2'));
     expect(call.$2, containsPair('format', 'mp3'));
@@ -145,13 +153,23 @@ void main() {
     addTearDown(again.dispose);
     await again.load();
     expect(again.songs.value.keys.toSet(), {'s1', 's2'});
+    // (load() removes them, also when a scanner held them for a moment.)
     expect(again.fileOf('s1'), downloads.fileOf('s1'));
     expect(again.coverOf('al-1'), isNotNull);
     expect(File(p.join(folder(), 'abcdef.mp3.part')).existsSync(), isFalse);
     expect(File(p.join(folder(), '0123abcd.flac')).existsSync(), isFalse);
 
-    // A file removed by hand: its song is forgotten.
-    File(downloads.fileOf('s2')!).deleteSync();
+    // A file removed by hand: its song is forgotten. (Windows: a virus
+    // scanner may still hold the new file for a moment.)
+    final s2 = File(downloads.fileOf('s2')!);
+    for (var i = 0; i < 20 && s2.existsSync(); i++) {
+      try {
+        s2.deleteSync();
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
+    expect(s2.existsSync(), isFalse);
     final third = makeDownloads();
     addTearDown(third.dispose);
     await third.load();

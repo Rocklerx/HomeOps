@@ -425,6 +425,31 @@ void main() {
         await done(tester);
       });
 
+      testWidgets('a quick double tap with a finger selects a word and offers Copy, Select all and Paste', (tester) async {
+        // Found on the emulator (real finger events, 1.8.0): xterm selects
+        // the word of a double tap whose second tap is shorter than the
+        // 100 ms press timeout only when the finger lifts, after this
+        // screen's pointer-up handler had already decided "no selection".
+        await pumpTerminal(tester);
+        final at = cell(tester, 3);
+        final first = await tester.startGesture(at, kind: PointerDeviceKind.touch);
+        await tester.pump(const Duration(milliseconds: 50));
+        await first.up();
+        await tester.pump(const Duration(milliseconds: 120));
+        final second = await tester.startGesture(at, kind: PointerDeviceKind.touch);
+        await tester.pump(const Duration(milliseconds: 50));
+        await second.up();
+        await tester.pumpAndSettle();
+        expect(session.selectedText(), 'echo');
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('Select all'), findsOneWidget);
+        expect(find.text('Paste'), findsOneWidget);
+        await tester.tap(find.text('Copy'));
+        await tester.pumpAndSettle();
+        expect(clipboard, 'echo');
+        await done(tester);
+      });
+
       testWidgets('touch and hold selects a word; lifting the finger offers Copy, Select all and Paste', (tester) async {
         await pumpTerminal(tester);
         await tester.longPressAt(cell(tester, 3));
