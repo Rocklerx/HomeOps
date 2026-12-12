@@ -101,4 +101,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // 1.8.0 updates: FileProvider hands the downloaded APK to the installer
+    // (the plugins already bring this library; Gradle takes the newest).
+    implementation("androidx.core:core:1.13.1")
 }

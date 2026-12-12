@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/users.dart';
@@ -24,6 +25,7 @@ enum SettingsPlace {
   homeSettings(Icons.home_outlined),
   users(Icons.people_outline),
   musicServer(Icons.library_music_outlined),
+  musicDownloads(Icons.download_done_outlined),
   weatherPlaces(Icons.wb_sunny_outlined);
 
   const SettingsPlace(this.icon);
@@ -35,7 +37,7 @@ enum SettingsPlace {
 /// ([tab] and the [anchor] that is scrolled into view there) or another
 /// page that holds settings ([place]).
 class SettingsEntry {
-  const SettingsEntry(this.title, this.where, this.words, {this.tab, this.anchor, this.place, this.perm, this.adminOnly = false})
+  const SettingsEntry(this.title, this.where, this.words, {this.tab, this.anchor, this.place, this.perm, this.adminOnly = false, this.appsOnly = false})
       : assert((tab != null && anchor != null) != (place != null));
 
   final String title;
@@ -52,6 +54,9 @@ class SettingsEntry {
   /// The permission needed to open [place].
   final Perm? perm;
   final bool adminOnly;
+
+  /// Not in HomeOps Web (the browser).
+  final bool appsOnly;
 
   IconData get icon => place?.icon ?? tab!.icon;
 }
@@ -102,6 +107,8 @@ const settingsIndex = <SettingsEntry>[
   SettingsEntry('SSH keys', 'Security', 'ssh keys ed25519 generate import private public key', tab: SettingsTab.security, anchor: 'keys'),
   SettingsEntry('Approved host keys', 'Security', 'host keys fingerprints known hosts approve', tab: SettingsTab.security, anchor: 'hosts'),
   // About
+  SettingsEntry('Check for updates', 'About · Updates', 'update updates upgrade new version download install github release website web',
+      tab: SettingsTab.about, anchor: 'updates'),
   SettingsEntry('Data & diagnostics', 'About', 'data folder database size diagnostics log copy clear history', tab: SettingsTab.about, anchor: 'data'),
   SettingsEntry('Version and open-source licenses', 'About', 'version about licenses build platform', tab: SettingsTab.about, anchor: 'about'),
   // Pages outside Settings
@@ -117,6 +124,8 @@ const settingsIndex = <SettingsEntry>[
   SettingsEntry('Admin sign-in and password', 'Account menu · Users', 'admin password sign in change password log in forgot reset recover',
       place: SettingsPlace.users, adminOnly: true),
   SettingsEntry('Music server (Navidrome)', 'Music', 'navidrome subsonic music server address sign in', place: SettingsPlace.musicServer, perm: Perm.music),
+  SettingsEntry('Downloaded music', 'Music · Downloaded', 'downloads download offline saved songs space storage quality original smaller mp3',
+      place: SettingsPlace.musicDownloads, perm: Perm.music, appsOnly: true),
   SettingsEntry('Weather places', 'Weather', 'weather places cities locations forecast rain', place: SettingsPlace.weatherPlaces, perm: Perm.weather),
 ];
 
@@ -125,12 +134,19 @@ String _norm(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), ' ').
 /// The entries every word of [query] is found in (as the start of a word),
 /// best first: words in the title count more than the other words. Entries
 /// the user cannot open are left out.
-List<SettingsEntry> searchSettings(String query, {required bool admin, required bool Function(Perm p) can, List<SettingsEntry> index = settingsIndex}) {
+List<SettingsEntry> searchSettings(
+  String query, {
+  required bool admin,
+  required bool Function(Perm p) can,
+  bool inBrowser = kIsWeb,
+  List<SettingsEntry> index = settingsIndex,
+}) {
   final words = [for (final w in _norm(query).split(' ')) if (w.isNotEmpty) w];
   if (words.isEmpty) return const [];
   final found = <(int, int, SettingsEntry)>[];
   for (final (i, e) in index.indexed) {
     if (e.adminOnly && !admin) continue;
+    if (e.appsOnly && inBrowser) continue;
     if (e.perm != null && !can(e.perm!)) continue;
     final title = _norm(e.title).split(' ');
     final rest = _norm('${e.where} ${e.words}').split(' ');

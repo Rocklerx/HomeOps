@@ -1,6 +1,12 @@
 # Collects the built packages into releases\ and writes SHA256SUMS.txt.
-# Run after scripts\build_windows.bat, scripts\package_windows.ps1 and
-# scripts\build_android.bat.
+# Run after scripts\build_windows.bat, scripts\package_windows.ps1,
+# scripts\build_android.bat and scripts\build_web_core.ps1.
+#
+# 1.8.0: SHA256SUMS.txt is signed with the release key (SHA256SUMS.txt.sig):
+# HomeOps installs updates only from a signed list. The key file is never in
+# the repository: -SigningKey <file> or the HOMEOPS_RELEASE_KEY variable.
+# Without it nothing is signed and the script fails.
+param([string]$SigningKey = $env:HOMEOPS_RELEASE_KEY)
 $ErrorActionPreference = 'Stop'
 $proj = Split-Path -Parent $PSScriptRoot
 $releases = Join-Path $proj 'releases'
@@ -27,8 +33,21 @@ if (Test-Path $apk) {
   Write-Output "APK not found at $apk (skipped)"
 }
 
+# 1.8.0: the website (HomeOps Web) for the app's "Update HomeOps Web".
+$webCore = Join-Path $proj 'build\web_core\homeops-web-core'
+$webSite = Join-Path $proj 'build\web_core\homeops-web-site.tar.gz'
+Get-ChildItem $releases -Filter 'HomeOps-Web-*' | Remove-Item -Force
+if ((Test-Path $webCore) -and (Test-Path $webSite)) {
+  Copy-Item $webCore (Join-Path $releases "HomeOps-Web-$version-core") -Force
+  Copy-Item $webSite (Join-Path $releases "HomeOps-Web-$version-site.tar.gz") -Force
+  Write-Output 'website copied (core and site)'
+} else {
+  Write-Output 'website not built (scripts\build_web_core.ps1): not in this release'
+}
+
 # Setup guide and the Home Assistant compose file (1.3), next to the packages.
 $extra = [ordered]@{
+  'docs\SETUP_1.8.md'                     = 'SETUP_1.8.md'
   'docs\SETUP_1.7.md'                     = 'SETUP_1.7.md'
   'docs\SETUP_1.6.md'                     = 'SETUP_1.6.md'
   'docs\SETUP_1.5.md'                     = 'SETUP_1.5.md'
@@ -46,7 +65,9 @@ $files = @(
   "HomeOps-Windows-$version-portable.zip",
   "HomeOps-Android-$version.apk",
   "HomeOps-iOS-$version-unsigned.ipa",
-  "HomeOps-iOS-$version-health-test.ipa"
+  "HomeOps-iOS-$version-health-test.ipa",
+  "HomeOps-Web-$version-core",
+  "HomeOps-Web-$version-site.tar.gz"
 ) | Where-Object { Test-Path (Join-Path $releases $_) }
 
 $lines = foreach ($f in $files) {
@@ -56,5 +77,24 @@ $lines = foreach ($f in $files) {
 # sha256sum-compatible format: "<hash>  <file>" (check with: sha256sum -c SHA256SUMS.txt)
 $lines | Out-File -Encoding ascii (Join-Path $releases 'SHA256SUMS.txt')
 $lines | ForEach-Object { Write-Output $_ }
+
+# 1.8.0: the signature of the list (tool\release_key.dart; dart on PATH).
+$sig = Join-Path $releases 'SHA256SUMS.txt.sig'
+if (Test-Path $sig) { Remove-Item $sig -Force }
+if (-not $SigningKey -or -not (Test-Path $SigningKey)) {
+  Write-Output 'No release key (-SigningKey or HOMEOPS_RELEASE_KEY): SHA256SUMS.txt is NOT signed.'
+  exit 1
+}
+Push-Location $proj
+$ErrorActionPreference = 'Continue'
+$signed = & dart run tool\release_key.dart sign $SigningKey (Join-Path $releases 'SHA256SUMS.txt') 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+Pop-Location
+$signed | ForEach-Object { Write-Output $_ }
+if ($code -ne 0 -or -not (Test-Path $sig) -or -not ($signed -match 'SIGN_OK')) {
+  Write-Output 'Signing failed: the release must not be published.'
+  exit 1
+}
 Get-ChildItem $releases | ForEach-Object { Write-Output ('{0,12:N0}  {1}' -f $_.Length, $_.Name) }
 Write-Output 'MAKE_RELEASE_OK'

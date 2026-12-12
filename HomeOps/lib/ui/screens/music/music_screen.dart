@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/formatters.dart';
+import '../../../services/music/music_downloads.dart';
 import '../../../services/music/music_service.dart';
 import '../../../services/music/subsonic.dart';
 import '../../../state/providers.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page.dart';
 import 'now_playing.dart';
@@ -41,7 +44,9 @@ enum _Tab {
   albums('Albums', Icons.album_outlined),
   artists('Artists', Icons.mic_none),
   playlists('Playlists', Icons.queue_music),
-  favourites('Favourites', Icons.favorite_border);
+  favourites('Favourites', Icons.favorite_border),
+  // 1.8.0: the songs saved on this device (not in the browser).
+  downloaded('Downloaded', Icons.download_done_outlined);
 
   const _Tab(this.label, this.icon);
   final String label;
@@ -86,6 +91,7 @@ class _LibraryState extends ConsumerState<_Library> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               children: [
                 for (final t in _Tab.values)
+                  if (t != _Tab.downloaded || music.downloads != null)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
@@ -105,6 +111,7 @@ class _LibraryState extends ConsumerState<_Library> {
               _Tab.artists => _ArtistList(music: music),
               _Tab.playlists => _PlaylistList(music: music),
               _Tab.favourites => _Favourites(music: music),
+              _Tab.downloaded => DownloadedMusic(music: music),
             },
           ),
         ],
@@ -174,7 +181,10 @@ class _MusicSetupCardState extends ConsumerState<MusicSetupCard> {
     final ok = await confirmAction(
       context,
       title: 'Sign out of the music server?',
-      message: 'The address, user name and password are removed from all your devices. Your music stays on the server.',
+      message: _music.downloads == null
+          ? 'The address, user name and password are removed from all your devices. Your music stays on the server.'
+          : 'The address, user name and password are removed from all your devices, and the songs downloaded on this device. '
+              'Your music stays on the server.',
       confirmLabel: 'Sign out',
       destructive: true,
     );
@@ -552,6 +562,7 @@ class AlbumScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             _PlayShuffle(songs: a.songs, music: music),
+            _DownloadAll(songs: a.songs, music: music),
             const SizedBox(height: 8),
           ];
           final multiDisc = a.songs.map((s) => s.disc ?? 1).toSet().length > 1;
@@ -619,6 +630,7 @@ class PlaylistScreen extends ConsumerWidget {
             Text('${p.songs.length} songs${p.duration == null ? '' : ' · ${fmtLength(p.duration!)}'}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 14),
             _PlayShuffle(songs: p.songs, music: music),
+            _DownloadAll(songs: p.songs, music: music),
             const SizedBox(height: 8),
             for (var i = 0; i < p.songs.length; i++) SongTile(songs: p.songs, index: i, music: music, showCover: true),
           ],
@@ -809,10 +821,14 @@ class SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = songs[index];
     final theme = Theme.of(context);
-    return ValueListenableBuilder(
-      valueListenable: music.player,
-      builder: (context, p, _) {
+    final d = music.downloads;
+    return ListenableBuilder(
+      listenable: d == null ? music.player : Listenable.merge([music.player, d.songs, d.active]),
+      builder: (context, _) {
+        final p = music.player.value;
         final now = p.current?.id == s.id;
+        final saved = d?.isDownloaded(s.id) ?? false;
+        final busy = d?.active.value.containsKey(s.id) ?? false;
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 4),
           leading: showCover
@@ -828,6 +844,13 @@ class SongTile extends StatelessWidget {
           title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: now ? theme.colorScheme.primary : null, fontWeight: now ? FontWeight.w600 : null)),
           subtitle: Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (busy)
+              const Padding(padding: EdgeInsets.only(right: 6), child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)))
+            else if (saved)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Icon(Icons.download_done, size: 16, color: theme.colorScheme.onSurfaceVariant, semanticLabel: 'Downloaded'),
+              ),
             if (s.starred) Icon(Icons.favorite, size: 16, color: theme.colorScheme.primary),
             if (s.duration != null) Padding(padding: const EdgeInsets.only(left: 6), child: Text(fmtClock(s.duration!), style: theme.textTheme.bodySmall)),
             PopupMenuButton<String>(
@@ -844,6 +867,12 @@ class SongTile extends StatelessWidget {
                     if (s.albumId != null) unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AlbumScreen(albumId: s.albumId!, name: s.album))));
                   case 'artist':
                     if (s.artistId != null) unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ArtistScreen(artistId: s.artistId!, name: s.artist))));
+                  case 'download':
+                    if (!music.download([s])) showSnack(context, 'The music server is not set up.', error: true);
+                  case 'stop':
+                    d?.cancel(s.id);
+                  case 'undownload':
+                    if (d != null) unawaited(d.remove(s.id));
                 }
               },
               itemBuilder: (_) => [
@@ -851,10 +880,226 @@ class SongTile extends StatelessWidget {
                 const PopupMenuItem(value: 'queue', child: ListTile(leading: Icon(Icons.playlist_add), title: Text('Add to Up Next'))),
                 if (s.albumId != null) const PopupMenuItem(value: 'album', child: ListTile(leading: Icon(Icons.album_outlined), title: Text('Go to the album'))),
                 if (s.artistId != null) const PopupMenuItem(value: 'artist', child: ListTile(leading: Icon(Icons.mic_none), title: Text('Go to the artist'))),
+                // 1.8.0 downloads (not in the browser).
+                if (d != null && !saved && !busy) const PopupMenuItem(value: 'download', child: ListTile(leading: Icon(Icons.download_outlined), title: Text('Download'))),
+                if (busy) const PopupMenuItem(value: 'stop', child: ListTile(leading: Icon(Icons.close), title: Text('Stop the download'))),
+                if (saved) const PopupMenuItem(value: 'undownload', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Remove the download'))),
               ],
             ),
           ]),
           onTap: () => unawaited(music.playSongs(songs, start: index)),
+        );
+      },
+    );
+  }
+}
+
+// ---- downloads (1.8.0) --------------------------------------------------------
+
+/// The songs saved on this device (Music > Downloaded, and from the
+/// Settings search). They play without the music server too.
+class DownloadedMusic extends StatelessWidget {
+  const DownloadedMusic({super.key, required this.music});
+  final MusicService music;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = music.downloads;
+    if (d == null) {
+      return const EmptyState(icon: Icons.download_outlined, title: 'No downloads here', message: 'Songs are downloaded in the HomeOps app on a phone, a tablet or a computer.');
+    }
+    return ListenableBuilder(
+      listenable: Listenable.merge([d.songs, d.active, d.lastError]),
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+        final songs = d.sorted();
+        final active = d.active.value.values.toList();
+        final error = d.lastError.value;
+        return ListView(
+          padding: pagePadding(context),
+          children: [
+            AppCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SectionHeader(
+                  title: 'On this device',
+                  icon: Icons.download_done_outlined,
+                  subtitle: songs.isEmpty ? 'Nothing downloaded yet' : '${songs.length} song${songs.length == 1 ? '' : 's'} · ${Fmt.bytes(d.totalBytes)}',
+                ),
+                Text(
+                  'Downloaded songs play without the music server. They are kept in HomeOps\' own data on this device, so the phone '
+                  'counts them as HomeOps\' data, not as the size of the app. They are not in your music library, photos or backups, '
+                  'and removing HomeOps removes them.',
+                  style: muted,
+                ),
+                const SizedBox(height: 12),
+                Text('Download as', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 6),
+                _QualityChoice(downloads: d),
+                if (songs.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        final ok = await confirmAction(
+                          context,
+                          title: 'Remove all downloads?',
+                          message: 'The ${songs.length} song${songs.length == 1 ? ' is' : 's are'} removed from this device (${Fmt.bytes(d.totalBytes)}). '
+                              'They stay on the music server.',
+                          confirmLabel: 'Remove all',
+                          destructive: true,
+                        );
+                        if (ok) await d.removeAll();
+                      },
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 18, color: AppColors.danger),
+                      label: const Text('Remove all', style: TextStyle(color: AppColors.danger)),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Icon(Icons.error_outline, color: AppColors.danger, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(error, style: theme.textTheme.bodySmall)),
+                ]),
+              ),
+            if (active.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: Text('Downloading: ${active.length}', style: theme.textTheme.titleMedium)),
+                TextButton(onPressed: () => unawaited(d.cancelAll()), child: const Text('Stop all')),
+              ]),
+              for (final t in active.take(30))
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, value: t.running ? t.progress : 0)),
+                  title: Text(t.song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    !t.running ? 'Waiting' : (t.total == null ? Fmt.bytes(t.received) : '${Fmt.bytes(t.received)} of ${Fmt.bytes(t.total)}'),
+                    maxLines: 1,
+                  ),
+                  trailing: IconButton(tooltip: 'Stop this download', icon: const Icon(Icons.close), onPressed: () => d.cancel(t.song.id)),
+                ),
+              if (active.length > 30) Text('and ${active.length - 30} more', style: muted),
+            ],
+            if (songs.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _PlayShuffle(songs: songs, music: music),
+              const SizedBox(height: 8),
+              for (var i = 0; i < songs.length; i++) SongTile(songs: songs, index: i, music: music, showCover: true),
+            ] else if (active.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text(
+                  'Use "Download" on an album or a playlist, or in a song\'s menu (⋮).',
+                  textAlign: TextAlign.center,
+                  style: muted,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Original files or smaller MP3 copies (this device's choice).
+class _QualityChoice extends StatefulWidget {
+  const _QualityChoice({required this.downloads});
+  final MusicDownloads downloads;
+
+  @override
+  State<_QualityChoice> createState() => _QualityChoiceState();
+}
+
+class _QualityChoiceState extends State<_QualityChoice> {
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.downloads.quality;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SegmentedButton<DownloadQuality>(
+        segments: const [
+          ButtonSegment(value: DownloadQuality.original, label: Text('Original')),
+          ButtonSegment(value: DownloadQuality.smaller, label: Text('Smaller')),
+        ],
+        selected: {q},
+        onSelectionChanged: (v) => setState(() => widget.downloads.quality = v.first),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        q == DownloadQuality.original
+            ? 'The files as they are on the music server (best sound; a lossless song can be 30 MB or more).'
+            : 'MP3 copies at ${MusicDownloads.smallerKbps} kbit/s that the music server makes (about 7 MB for 5 minutes).',
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    ]);
+  }
+}
+
+/// "Download" for an album or a playlist (not in the browser).
+class _DownloadAll extends StatelessWidget {
+  const _DownloadAll({required this.songs, required this.music});
+  final List<MusicSong> songs;
+  final MusicService music;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = music.downloads;
+    if (d == null || songs.isEmpty) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: Listenable.merge([d.songs, d.active]),
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final saved = songs.where((s) => d.isDownloaded(s.id)).length;
+        final busy = songs.where((s) => d.active.value.containsKey(s.id)).length;
+        if (saved == songs.length) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            // Wraps on a narrow phone or with large text.
+            child: Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Icon(Icons.download_done, size: 18, color: theme.colorScheme.primary),
+              const SizedBox(width: 6),
+              Text('Downloaded on this device', style: theme.textTheme.bodyMedium),
+              TextButton(
+                onPressed: () async {
+                  final ok = await confirmAction(
+                    context,
+                    title: 'Remove these downloads?',
+                    message: 'The ${songs.length} song${songs.length == 1 ? ' is' : 's are'} removed from this device. They stay on the music server.',
+                    confirmLabel: 'Remove',
+                    destructive: true,
+                  );
+                  if (!ok) return;
+                  for (final s in songs) {
+                    await d.remove(s.id);
+                  }
+                },
+                child: const Text('Remove'),
+              ),
+            ]),
+          );
+        }
+        final label = busy > 0
+            ? 'Downloading: $saved of ${songs.length}'
+            : (saved > 0 ? 'Download the other ${songs.length - saved}' : 'Download');
+        return Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Center(
+            child: TextButton.icon(
+              onPressed: busy > 0
+                  ? null
+                  : () {
+                      if (!music.download(songs)) showSnack(context, 'The music server is not set up.', error: true);
+                    },
+              icon: Icon(busy > 0 ? Icons.downloading : Icons.download_outlined, size: 18),
+              label: Text(label),
+            ),
+          ),
         );
       },
     );

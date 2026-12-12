@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 
 import 'package:crypto/crypto.dart';
+import 'package:dartssh2/dartssh2.dart' show SftpFileOpenMode;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,6 +14,7 @@ import '../home/home_service.dart';
 import '../music/subsonic.dart';
 import '../sync/google_auth.dart';
 import '../sync/sync_service.dart';
+import '../update/update_service.dart';
 
 /// HomeOps Web as this app sees it (1.7.0).
 @immutable
@@ -204,6 +207,128 @@ class WebLinkService {
       return 'Could not check the website ($e).';
     }
   }
+
+  // ---- 1.8.0: updating the website from a release ---------------------------
+
+  /// The version this device last put on the server.
+  static const versionKey = 'web.version';
+  String? get siteVersion => _local(versionKey);
+
+  /// The website's files in a release.
+  static String coreAsset(String version) => 'HomeOps-Web-$version-core';
+  static String siteAsset(String version) => 'HomeOps-Web-$version-site.tar.gz';
+  static bool releaseHasSite(ReleaseInfo r) => r.assets.containsKey(coreAsset(r.version)) && r.assets.containsKey(siteAsset(r.version));
+
+  /// Runs on the server (sh, from stdin): checks the files against the
+  /// checksums HomeOps sent, swaps them in, restarts the core and asks the
+  /// website as an anonymous visitor (the same steps as the 1.7.0 set-up).
+  @visibleForTesting
+  static const updateScript = r'''
+set -eu
+umask 077
+W="$HOME/.homeops-web"
+cd "$W/incoming"
+sha256sum -c SHA256SUMS.txt
+install -m 700 homeops-web-core "$W/bin/homeops-web-core.new"
+mv -f "$W/bin/homeops-web-core.new" "$W/bin/homeops-web-core"
+rm -f homeops-web-core
+rm -rf "$W/site.new"
+mkdir -m 700 "$W/site.new"
+tar -xzf homeops-web-site.tar.gz -C "$W/site.new"
+test -f "$W/site.new/index.html"
+test -f "$W/site.new/main.dart.js"
+rm -rf "$W/site.old"
+mv "$W/site" "$W/site.old"
+mv "$W/site.new" "$W/site"
+rm -rf "$W/site.old"
+rm -f homeops-web-site.tar.gz SHA256SUMS.txt
+docker restart homeops-web >/dev/null
+sleep 4
+for p in / /main.dart.js /api/web/session /login; do
+  printf '%s -> ' "$p"
+  curl -s -m 10 -o /dev/null -D - "http://127.0.0.1:47900$p" | grep -iE '^(HTTP/|location:|www-authenticate:)' | tr -d '\r' | tr '\n' ' '
+  echo
+done
+echo UPDATE_DONE
+''';
+
+  /// The script's answers: null when the website runs and lets nobody in
+  /// without the sign-in, else what is wrong.
+  static String? siteCheck(String out) {
+    if (!out.contains('UPDATE_DONE')) return 'The update on the server did not finish.';
+    String? answer(String path) => RegExp('^${RegExp.escape(path)} -> (.*)\$', multiLine: true).firstMatch(out)?.group(1);
+    final login = answer('/login');
+    if (login == null || !RegExp(r'HTTP/\S+ 200').hasMatch(login)) return 'The website\'s sign-in page does not answer (${login?.trim() ?? 'nothing'}).';
+    final root = answer('/');
+    final open = [
+      if (root == null || !RegExp(r'HTTP/\S+ 30[23]').hasMatch(root) || !RegExp('location: /login', caseSensitive: false).hasMatch(root)) '/',
+      for (final p in ['/main.dart.js', '/api/web/session'])
+        if (!RegExp(r'HTTP/\S+ 401').hasMatch(answer(p) ?? '')) p,
+    ];
+    if (open.isNotEmpty) return 'STOP: the website does not refuse visitors who are not signed in (${open.join(', ')}). Disconnect it until this is fixed.';
+    return null;
+  }
+
+  /// 1.8.0 (plan: "Website on C1: one tap in the app updates it"): puts the
+  /// website of release [r] on the server: its core and its site, each
+  /// checked against the release's signed checksums
+  /// ([UpdateService.fetchVerified]); the server checks them again, swaps
+  /// them in and restarts the core; then the website must answer and still
+  /// refuse anyone not signed in. Null when it worked, else what to tell.
+  Future<String?> updateSite(ReleaseInfo r, UpdateService updates) async {
+    if (_s.inBrowser) return 'Update HomeOps Web from the HomeOps app (Windows, Android or iPhone).';
+    final t = server;
+    if (t == null) return 'HomeOps Web is not connected from this device.';
+    if (!releaseHasSite(r)) return 'HomeOps ${r.version} has no website files.';
+    if (state.value.busy) return 'HomeOps Web is busy.';
+    void busy(String m) => state.value = WebLinkState(serverId: t.id, busy: true, sentAt: state.value.sentAt, message: m);
+    String? problem;
+    try {
+      busy('Downloading the website ${r.version}…');
+      final core = await updates.fetchVerified(r, coreAsset(r.version));
+      final site = await updates.fetchVerified(r, siteAsset(r.version));
+      busy('Copying it to ${t.name}…');
+      final conn = _s.connections.of(t);
+      final mk = await conn.run('umask 077 && mkdir -p "\$HOME/$folder/incoming" "\$HOME/$folder/bin" && echo HOMEOPS_WEB_OK', timeout: const Duration(seconds: 30));
+      if (!mk.stdout.contains('HOMEOPS_WEB_OK')) throw 'the folder on ${t.name} could not be made (${mk.stderr.trim()})';
+      final sftp = await _s.files.client(t);
+      final home = await sftp.absolute('.');
+      for (final (local, name) in [(core, 'homeops-web-core'), (site, 'homeops-web-site.tar.gz')]) {
+        final f = await sftp.open('$home/$folder/incoming/$name', mode: SftpFileOpenMode.create | SftpFileOpenMode.truncate | SftpFileOpenMode.write);
+        try {
+          await f.write(local.openRead().map((c) => c is Uint8List ? c : Uint8List.fromList(c))).done;
+        } finally {
+          await f.close();
+        }
+      }
+      final sums = '${await _sha256(core)}  homeops-web-core\n${await _sha256(site)}  homeops-web-site.tar.gz\n';
+      final put = await conn.run('cat > "\$HOME/$folder/incoming/SHA256SUMS.txt" && echo HOMEOPS_WEB_OK', input: sums, timeout: const Duration(seconds: 30));
+      if (!put.stdout.contains('HOMEOPS_WEB_OK')) throw 'the checksums could not be written (${put.stderr.trim()})';
+      busy('Updating the website on ${t.name}…');
+      final up = await conn.run('sh -s', input: updateScript, timeout: const Duration(minutes: 4));
+      problem = siteCheck(up.stdout);
+      if (problem == null) {
+        _s.settingsRepo.set(versionKey, r.version);
+        log.i('web', 'HomeOps Web updated to ${r.version}');
+      } else {
+        log.w('web', 'HomeOps Web update: $problem | ${up.stderr.trim()}');
+        if (!up.stdout.contains('UPDATE_DONE') && up.stderr.trim().isNotEmpty) problem = '$problem (${up.stderr.trim().split('\n').last})';
+      }
+    } catch (e) {
+      problem = 'HomeOps Web was not updated: ${e is UpdateException ? e.message : e}';
+      log.w('web', problem);
+    }
+    if (_disposed) return problem;
+    state.value = WebLinkState(
+      serverId: t.id,
+      sentAt: state.value.sentAt,
+      message: problem == null ? 'HomeOps Web on ${t.name} now runs ${r.version}.' : null,
+      error: problem,
+    );
+    return problem;
+  }
+
+  static Future<String> _sha256(File f) async => (await sha256.bind(f.openRead()).first).toString();
 
   /// Takes the settings off the server: nobody can sign in to the website
   /// any more (it keeps running, empty).

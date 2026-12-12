@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeops/app.dart';
@@ -6,6 +8,7 @@ import 'package:homeops/services/app_services.dart';
 import 'package:homeops/services/music/audio_out.dart';
 import 'package:homeops/state/providers.dart';
 import 'package:homeops/ui/neon/glass.dart';
+import 'package:homeops/ui/screens/music/music_screen.dart';
 import 'package:homeops/ui/screens/music/now_playing.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,6 +27,16 @@ Future<void> _net(WidgetTester tester) async {
 }
 
 Finder _tab(String l) => find.descendant(of: find.byType(GlassTabBar), matching: find.text(l));
+
+/// Lets real time pass for file work (downloads) until [done].
+Future<void> _files(WidgetTester tester, bool Function() done, {int seconds = 20}) async {
+  for (var i = 0; i < seconds * 5 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(done(), isTrue, reason: 'the file work did not finish in time');
+  await _settle(tester);
+}
 
 /// 1.6.0 (owner): "a Apple music style music player with full conrols".
 void main() {
@@ -125,6 +138,65 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     s.dispose();
     tester.view.reset();
+  });
+
+  // 1.8.0 (owner): "how does download music work? ... downloading music to
+  // the device should not increase app's size, let it increase app's data
+  // size".
+  testWidgets('Music: an album downloaded with one tap; Downloaded plays it from the files; Remove all', (tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1.0;
+    final dir = Directory.systemTemp.createTempSync('homeops-ui-downloads-');
+    final sub = FakeSubsonic();
+    final audio = SilentAudioOut();
+    final s = AppServices.forTesting(musicClient: sub.client, audioOut: () => audio, dataDirectory: dir.path);
+    s.shared.set(LayoutPrefs.key, const LayoutPrefs(nav: ['overview', 'music', 'home', 'servers'], tabCount: 4).encode());
+    await tester.runAsync(() => s.music.connect('192.0.2.10:4533', 'tester', 'test-pass'));
+    await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
+    await _settle(tester);
+    final d = s.music.downloads!;
+
+    await tester.tap(_tab('Music'));
+    await _net(tester);
+    await tester.tap(find.bySemanticsLabel('Album One, Artist A').first);
+    await _net(tester);
+    await tester.tap(find.text('Download'));
+    await _files(tester, () => d.songs.value.length == 3 && d.active.value.isEmpty);
+    expect(find.text('Downloaded on this device'), findsOneWidget);
+    expect(find.descendant(of: find.byType(SongTile), matching: find.byIcon(Icons.download_done)), findsNWidgets(3));
+    expect(Directory('${dir.path}${Platform.pathSeparator}music').listSync().whereType<File>().length, greaterThanOrEqualTo(4), reason: '3 songs, a cover, the list');
+
+    await tester.pageBack();
+    await _settle(tester);
+    // The last chip of the library's row is built once the row is scrolled.
+    await tester.drag(find.widgetWithText(ChoiceChip, 'Listen Now'), const Offset(-500, 0));
+    await _settle(tester);
+    expect(find.widgetWithText(ChoiceChip, 'Downloaded').hitTestable(), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Downloaded'));
+    await _settle(tester);
+    expect(find.textContaining('3 songs · '), findsOneWidget);
+    await tester.tap(find.text('First Song'));
+    await _net(tester);
+    expect(audio.nowPlaying?.isScheme('file'), isTrue, reason: 'it plays from the file');
+
+    await tester.tap(find.text('Remove all'));
+    await _settle(tester);
+    await tester.tap(find.text('Remove all').last);
+    // The list empties at once; the files go next, then the empty folder.
+    final musicDir = Directory('${dir.path}${Platform.pathSeparator}music');
+    await _files(tester, () => d.songs.value.isEmpty && !musicDir.existsSync());
+    expect(find.text('Nothing downloaded yet'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    s.dispose();
+    tester.view.reset();
+    // Best effort: Windows may still hold a file of the test's folder open.
+    await tester.runAsync(() async {
+      try {
+        await dir.delete(recursive: true);
+      } on FileSystemException catch (_) {}
+    });
   });
 
   testWidgets('a guest without Music: no Music page, no mini player, the music stops', (tester) async {

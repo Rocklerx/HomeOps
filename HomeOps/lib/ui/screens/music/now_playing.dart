@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -28,6 +29,8 @@ class CoverArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final r = round ? BorderRadius.circular(size / 2) : BorderRadius.circular(radius);
+    final u = url;
+    final cache = (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1200);
     final stand = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: r,
@@ -35,18 +38,29 @@ class CoverArt extends StatelessWidget {
       ),
       child: Center(child: Icon(Icons.music_note, size: size * 0.42, color: scheme.onSurface.withValues(alpha: 0.6))),
     );
-    final img = url == null
+    final img = u == null
         ? stand
-        : Image.network(
-            url.toString(),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1200),
-            errorBuilder: (_, _, _) => stand,
-            frameBuilder: (_, child, frame, sync) => frame == null && !sync ? stand : child,
-          );
+        // 1.8.0: the cover saved with a download (a file on this device).
+        : u.isScheme('file')
+            ? Image.file(
+                File(u.toFilePath()),
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                cacheWidth: cache,
+                errorBuilder: (_, _, _) => stand,
+              )
+            : Image.network(
+                u.toString(),
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                cacheWidth: cache,
+                errorBuilder: (_, _, _) => stand,
+                frameBuilder: (_, child, frame, sync) => frame == null && !sync ? stand : child,
+              );
     return Container(
       width: size,
       height: size,

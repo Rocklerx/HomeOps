@@ -11,6 +11,7 @@ import '../../data/repositories.dart';
 import '../../data/secret_store.dart';
 import '../../webapp/web_site.dart';
 import 'audio_out.dart';
+import 'music_downloads.dart';
 import 'native_audio_out.dart';
 import 'subsonic.dart';
 
@@ -106,6 +107,7 @@ class MusicService {
     DateTime Function()? clock,
     this.onSecretChanged,
     this.releaseAfterPause = const Duration(minutes: 15),
+    this.downloads,
   })  : _shared = shared,
         _local = local,
         _secrets = secrets,
@@ -133,6 +135,9 @@ class MusicService {
 
   /// The password changed (sync passes it to the other devices).
   final VoidCallback? onSecretChanged;
+
+  /// 1.8.0: songs saved on this device; null in the browser.
+  final MusicDownloads? downloads;
 
   /// How long a pause keeps the system player (its notification, the lock
   /// screen controls). Android keeps the phone's processor awake while the
@@ -203,6 +208,7 @@ class MusicService {
   /// Reads the saved server, password and queue.
   Future<void> start() async {
     await reload();
+    unawaited(downloads?.load());
     _restoreQueue();
   }
 
@@ -263,9 +269,11 @@ class MusicService {
     return null;
   }
 
-  /// Forgets the server on all devices (and stops the music).
+  /// Forgets the server on all devices (and stops the music). The songs
+  /// downloaded on this device are removed (other devices keep theirs).
   Future<void> forget() async {
     await stop();
+    await downloads?.removeAll();
     _shared.set(serverKey, '');
     _shared.set(userKey, '');
     await _secrets.delete(SecretKeys.musicPassword);
@@ -289,7 +297,18 @@ class MusicService {
     return v;
   }
 
-  Uri? coverUrl(String? coverId, {int size = 300}) => coverId == null ? null : _client?.coverUrl(coverId, size: size);
+  /// A cover picture: the one saved with a download (also offline), else
+  /// the server's.
+  Uri? coverUrl(String? coverId, {int size = 300}) => coverId == null ? null : (downloads?.coverOf(coverId) ?? _client?.coverUrl(coverId, size: size));
+
+  /// 1.8.0: saves [songs] on this device, one after the other. False when
+  /// it cannot (the browser, or no music server).
+  bool download(List<MusicSong> songs) {
+    final d = downloads, c = _client;
+    if (d == null || c == null) return false;
+    d.download(songs, c);
+    return true;
+  }
 
   // ---- the queue ------------------------------------------------------------
 
@@ -535,15 +554,19 @@ class MusicService {
         MusicRepeat.one => AudioLoop.one,
       };
 
-  AudioTrack _track(SubsonicClient c, MusicSong s) => AudioTrack(
-        id: s.id,
-        url: c.streamUrl(s.id),
-        title: s.title,
-        artist: s.artist,
-        album: s.album,
-        art: s.coverArt == null ? null : c.coverUrl(s.coverArt!, size: 600),
-        duration: s.duration,
-      );
+  AudioTrack _track(SubsonicClient c, MusicSong s) {
+    final file = downloads?.fileOf(s.id);
+    return AudioTrack(
+      id: s.id,
+      // 1.8.0: a downloaded song plays from its file (also offline).
+      url: file != null ? Uri.file(file) : c.streamUrl(s.id),
+      title: s.title,
+      artist: s.artist,
+      album: s.album,
+      art: s.coverArt == null ? null : (downloads?.coverOf(s.coverArt) ?? c.coverUrl(s.coverArt!, size: 600)),
+      duration: s.duration,
+    );
+  }
 
   List<AudioTrack> _tracks(SubsonicClient c, List<MusicSong> songs) => [for (final s in songs) _track(c, s)];
 
@@ -895,6 +918,7 @@ class MusicService {
     }
     unawaited(_audio?.dispose());
     _client?.close();
+    downloads?.dispose();
     player.dispose();
     hasSong.dispose();
     status.dispose();

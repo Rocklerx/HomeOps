@@ -24,10 +24,11 @@ import 'layout_settings.dart';
 import 'google_data_panel.dart';
 import 'home_settings_screen.dart';
 import 'messages_screen.dart' show MessageRulesScreen;
-import 'music/music_screen.dart' show musicServerRoute;
+import 'music/music_screen.dart' show DownloadedMusic, musicServerRoute;
 import 'settings_search.dart';
 import 'sleep_screen.dart' show HealthPanel;
 import 'sync_panel.dart';
+import 'update_panel.dart';
 import 'users_screen.dart' show UsersScreen;
 import 'weather_screen.dart' show WeatherPlacesScreen;
 import 'web_link_panel.dart';
@@ -103,6 +104,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       case SettingsPlace.musicServer:
         final st = ref.read(servicesProvider).music.status.value;
         await nav.push(musicServerRoute(configured: st.configured, change: st.signedIn));
+      case SettingsPlace.musicDownloads:
+        final music = ref.read(servicesProvider).music;
+        await nav.push(MaterialPageRoute<void>(builder: (_) => PageScaffold(title: 'Downloaded music', body: DownloadedMusic(music: music))));
       case SettingsPlace.weatherPlaces:
         await nav.push(MaterialPageRoute<void>(builder: (_) => const WeatherPlacesScreen()));
     }
@@ -347,6 +351,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     ];
 
     final about = [
+      // 1.8.0: updates from GitHub.
+      section('updates', 'Updates', Icons.system_update_outlined, const [UpdatePanel()]),
       section('data', 'Data & diagnostics', Icons.storage_outlined, const [_DataSection()]),
       section('about', 'About', Icons.info_outline, [
         InfoTable(rows: [

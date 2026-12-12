@@ -44,6 +44,40 @@ import workmanager_apple
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HomeOpsIcon") {
       HomeOpsIcon.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HomeOpsFiles") {
+      HomeOpsFiles.register(with: registrar)
+    }
+  }
+}
+
+/// 1.8.0 music downloads: the downloads folder (and what is in it) stays
+/// out of iCloud and computer backups, as Apple asks for files that can be
+/// downloaded again. Channel "homeops/files".
+final class HomeOpsFiles: NSObject, FlutterPlugin {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "homeops/files", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(HomeOpsFiles(), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "excludeFromBackup":
+      guard let path = (call.arguments as? [String: Any])?["path"] as? String, !path.isEmpty else {
+        result(FlutterError(code: "files", message: "No folder given.", details: nil))
+        return
+      }
+      var url = URL(fileURLWithPath: path, isDirectory: true)
+      do {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+        result(true)
+      } catch {
+        result(FlutterError(code: "files", message: error.localizedDescription, details: nil))
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
   }
 }
 

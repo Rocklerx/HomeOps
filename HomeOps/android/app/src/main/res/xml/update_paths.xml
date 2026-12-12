@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.8.0 updates: only the folder of downloaded updates (files/updates) is
+     given to Android's installer, nothing else of HomeOps. -->
+<paths>
+    <files-path name="updates" path="updates/" />
+</paths>

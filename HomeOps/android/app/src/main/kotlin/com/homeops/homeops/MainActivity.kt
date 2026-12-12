@@ -17,7 +17,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
+import java.io.File
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -130,6 +132,48 @@ class MainActivity : AudioServiceActivity() {
                 "openSettings" -> result.success(openNotificationSettings())
                 else -> result.notImplemented()
             }
+        }
+
+        // 1.8.0 updates from GitHub: HomeOps has downloaded the APK and
+        // checked it against the release's signed checksums; Android's own
+        // installer installs it (and refuses an APK not signed like this app).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "homeops/update").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "canInstall" -> result.success(Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+                "allowInstalls" -> result.success(openInstallPermission())
+                "install" -> result.success(installUpdate(call.argument<String>("path")))
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Android 8+: "Install unknown apps" for HomeOps (asked once). */
+    private fun openInstallPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return try {
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /** Opens the installer for an APK in HomeOps' own updates folder only. */
+    private fun installUpdate(path: String?): String {
+        if (path == null) return "no file"
+        val dir = File(filesDir, "updates").canonicalFile
+        val apk = File(path).canonicalFile
+        if (apk.parentFile != dir || !apk.name.endsWith(".apk") || !apk.isFile) return "not an update file"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) return "not allowed"
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            startActivity(intent)
+            "started"
+        } catch (e: ActivityNotFoundException) {
+            "no installer"
         }
     }
 

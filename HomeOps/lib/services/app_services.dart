@@ -46,7 +46,9 @@ import 'media/media_service.dart';
 import 'monitoring/disk_meters.dart';
 import 'monitoring/monitor_service.dart';
 import 'music/audio_out.dart';
+import 'music/music_downloads.dart';
 import 'music/music_service.dart';
+import 'update/update_service.dart';
 import 'app_icon.dart';
 import 'web/web_link_service.dart';
 import '../webapp/relay_socket.dart';
@@ -79,6 +81,8 @@ class AppServices {
     AudioOut Function()? audioOut,
     this.webSession,
     SyncStore Function(GoogleAuth auth)? syncStore,
+    bool musicDownloads = true,
+    http.Client? updateClient,
   })  : servers = ServerRepository(db),
         weatherRepo = WeatherRepository(db),
         keys = KeyRepository(db),
@@ -231,8 +235,13 @@ class AppServices {
       audio: audioOut,
       httpClient: musicClient,
       onSecretChanged: () => unawaited(sync.secretChanged()),
+      // 1.8.0: downloads in HomeOps' own data folder (not in the browser).
+      downloads: kIsWeb || dataDirectory.isEmpty || !musicDownloads
+          ? null
+          : MusicDownloads(directory: p.join(dataDirectory, 'music'), local: settingsRepo, httpClient: musicClient),
     );
     webLink = WebLinkService(services: this);
+    updates = UpdateService(local: settingsRepo, downloadDir: dataDirectory.isEmpty ? '' : p.join(dataDirectory, 'updates'), httpClient: updateClient);
     // A server or password from another device (sync).
     _musicChanges = db.changes.where((t) => t == 'shared_settings' || t == 'secrets').listen((_) => unawaited(music.reload()));
     // A user who may not use the music: it stops.
@@ -298,6 +307,8 @@ class AppServices {
     unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
     unawaited(services.music.start());
     services.webLink.start();
+    // 1.8.0: updates from GitHub, looked for once a day.
+    unawaited(services.updates.start().then((_) => services.updates.checkDaily()));
     // 1.6.0: another user on this device: notifications on or off.
     services.users.ticks.listen((_) {
       unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
@@ -360,11 +371,14 @@ class AppServices {
     AudioOut Function()? audioOut,
     WebSession? webSession,
     SyncStore Function(GoogleAuth auth)? syncStore,
+    String? dataDirectory,
+    http.Client? updateClient,
   }) =>
       AppServices._(
         db: AppDatabase.inMemory(),
         secrets: secrets ?? MemorySecretStore(),
-        dataDirectory: Directory.systemTemp.path,
+        // A test that saves files (music downloads) gives its own folder.
+        dataDirectory: dataDirectory ?? Directory.systemTemp.path,
         googleConfig: googleConfig,
         weatherClient: weatherClient,
         googleClient: googleClient,
@@ -375,6 +389,12 @@ class AppServices {
         webSession: webSession,
         // A stand-in for Google Drive (never the real one in tests).
         syncStore: syncStore,
+        // Downloads only in a folder of the test's own (never in the shared
+        // temporary folder).
+        musicDownloads: dataDirectory != null,
+        // GitHub's stand-in; without one, a test that checks gets an error
+        // (no test reaches GitHub).
+        updateClient: updateClient ?? _NoNetworkClient(),
       );
 
   final AppDatabase db;
@@ -437,6 +457,9 @@ class AppServices {
   /// 1.7.0: HomeOps Web on C1 (the app connects the website: its settings
   /// go to the server over this app's own SSH connection).
   late final WebLinkService webLink;
+
+  /// 1.8.0: updates from GitHub (Settings > About).
+  late final UpdateService updates;
 
   /// HomeOps Web (1.7.0): who signed in on the website (null in the apps).
   final WebSession? webSession;
@@ -677,10 +700,17 @@ class AppServices {
     backups.dispose();
     unawaited(_musicChanges?.cancel());
     webLink.dispose();
+    updates.dispose();
     music.dispose();
     appIcon.dispose();
     home.dispose();
     users.dispose();
     db.close();
   }
+}
+
+/// Tests: nothing reaches GitHub (every request answers 503).
+class _NoNetworkClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async => http.StreamedResponse(const Stream<List<int>>.empty(), 503);
 }

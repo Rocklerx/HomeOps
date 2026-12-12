@@ -1,3 +1,107 @@
+# HomeOps 1.8.0 (build 13)
+
+Released 12 December 2026. Install it over any earlier version (1.0.x to
+1.7.0); your servers, history, stored credentials, medicines, smart-home
+devices, scenes, users and sync settings are kept. 1.8.0 is your list of 6
+December (CarPlay left for later, as agreed). The one-time steps are in
+`SETUP_1.8.md`.
+
+## Fixed in 1.8.0
+
+### Terminal: select all, copy, paste and the cursor
+
+- **Select all** takes the whole history (it took only the screen), and is
+  in the toolbar, the right-click menu and the menu after touch and hold.
+- **Copy** and **Paste** are HomeOps' own now: copied text has no padding
+  spaces at the line ends; pasting several lines asks first, and line
+  breaks arrive as Enter (Windows line breaks gave two Enters).
+- Keys: Ctrl+Shift+A / C / V, Shift+Insert, Ctrl+Insert, and Cmd on
+  Mac-style keyboards. Ctrl+C copies when text is selected and otherwise
+  stops the running program, as in Windows Terminal.
+- The cursor: a tap on the terminal now opens the keyboard again (the
+  terminal library never passed the tap on, so after Back the keyboard
+  stayed closed), and on the command line a tap moves the cursor there.
+  On the iPhone, the space-bar trackpad moves the cursor.
+
+### Notifications without sound, and none on the iPhone
+
+- Android: new notification channels with sound and vibration (Android
+  keeps a channel's sound setting for good; the old channels are deleted).
+  Messages → Rules shows whether the phone rings, keeps HomeOps silent or
+  blocks it, with **Send a test notification** and **Phone settings**.
+- iPhone: notifications are set up now (they never were): permission is
+  asked once; reminders at a set time come also while HomeOps is closed;
+  the background check runs when iOS allows it.
+- The background check on Android runs every 15 minutes (was 30).
+
+### Music: a long pause kept the phone awake
+
+- While paused, Android's music service kept the processor awake. After 15
+  minutes of pause HomeOps now lets the system player go; Play continues
+  where it was.
+
+## New in 1.8.0
+
+### Updates from inside HomeOps
+
+- **Settings → About → Updates**: **Check for updates**, and a look once a
+  day (a bar says when a new version is out).
+- Android: download, then Android's own installer (the first time Android
+  asks to allow HomeOps to install apps). Windows: download, HomeOps closes,
+  the update installs by itself and HomeOps opens again. iPhone: the release
+  page (Sideloadly installs it). HomeOps Web: updated on its server from the
+  device that connected it.
+- Only files of the release's checksum list signed with the HomeOps release
+  key are installed; anything else is deleted (`SHA256SUMS.txt.sig`).
+
+### Settings search
+
+- A search box at the top of Settings; a result opens its tab, scrolls the
+  setting to the top and outlines it. It also finds settings on other pages
+  (notifications, quiet hours, Home settings, users and the admin password,
+  the music server and downloads, weather places).
+
+### Forgot the admin password
+
+- **Forgot password?** in the admin sign-in: the sync passphrase shows that
+  it is you, then a new password. The other devices with sync and HomeOps
+  Web get it by themselves. The website's sign-in page says where to do it.
+
+### Music downloads
+
+- Download an album, a playlist or a song; **Music → Downloaded** with the
+  space used, **Remove all**, and Original or Smaller (192 kbit/s MP3).
+  Downloads are HomeOps' data on the device (not the app's size), not in
+  backups, and play without the music server.
+
+### Sleep timer
+
+- Full player → moon: 15, 30, 45, 60 or 90 minutes, or the end of this
+  song. When the time is up, the song playing finishes, then the music
+  stops.
+
+### Home Assistant devices offline
+
+- A new message rule, on by itself: a device of the Home page that Home
+  Assistant reports as unavailable for 5 minutes gives a message (and a
+  notification on a phone that rings); devices can be left out; optional
+  "back online".
+
+## Downloads
+
+| File | For |
+|---|---|
+| `HomeOps-Windows-1.8.0-Setup.exe` | Windows 10/11, installer |
+| `HomeOps-Windows-1.8.0-portable.zip` | Windows, without installing |
+| `HomeOps-Android-1.8.0.apk` | Android phones and tablets (ARM) |
+| `HomeOps-iOS-1.8.0-unsigned.ipa` | iPhone, with Sideloadly |
+| `HomeOps-iOS-1.8.0-health-test.ipa` | iPhone, Apple Health test (needs a paid Apple account) |
+| `HomeOps-Web-1.8.0-core`, `HomeOps-Web-1.8.0-site.tar.gz` | HomeOps Web on your server (the app puts them there) |
+| `SHA256SUMS.txt`, `SHA256SUMS.txt.sig` | checksums, and their signature |
+
+---
+
+
 # HomeOps 1.7.0 (build 12)
 
 Released 6 December 2026. Install it over any earlier version (1.0.x to

@@ -29,6 +29,9 @@ class FakeSubsonic {
   List<int>? audio;
   String audioType = 'audio/flac';
 
+  /// Whether "download" is allowed (as Navidrome's EnableDownloads).
+  bool downloads = true;
+
   static Map<String, Object?> song(String id, String title, {String album = 'Album One', String albumId = 'al-1', int track = 1, int duration = 200}) => {
         'id': id,
         'title': title,
@@ -125,6 +128,11 @@ class FakeSubsonic {
       case 'stream':
         // A few bytes of "audio" (the players in tests never play it), or
         // [audio].
+        final bytes = audio ?? List.filled(64, 0);
+        return http.Response.bytes(bytes, 200, headers: {'content-type': audioType, 'content-length': '${bytes.length}'});
+      case 'download':
+        // 1.8.0: the original file (Navidrome can switch downloads off).
+        if (!downloads) return _json({'status': 'failed', 'version': '1.16.1', 'error': {'code': 50, 'message': 'Downloads are disabled'}});
         final bytes = audio ?? List.filled(64, 0);
         return http.Response.bytes(bytes, 200, headers: {'content-type': audioType, 'content-length': '${bytes.length}'});
       case 'getCoverArt':

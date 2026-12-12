@@ -258,7 +258,9 @@ class PluginAudioOut extends DartQueueAudioOut {
   @override
   Future<void> playTrack(AudioTrack t, Duration at) async {
     try {
-      await _player.play(ap.UrlSource(t.url.toString()), position: at == Duration.zero ? null : at);
+      // 1.8.0: a downloaded song is a file on this device.
+      final ap.Source source = t.url.isScheme('file') ? ap.DeviceFileSource(t.url.toFilePath()) : ap.UrlSource(t.url.toString());
+      await _player.play(source, position: at == Duration.zero ? null : at);
     } catch (e) {
       log.w('music', 'Play failed', e);
       reportError(_plain(e));

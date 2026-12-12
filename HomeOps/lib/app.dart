@@ -11,7 +11,9 @@ import 'data/users.dart' show Perm;
 import 'models/host_key.dart';
 import 'services/app_services.dart';
 import 'services/companion/companion_models.dart';
+import 'services/update/update_service.dart' show ReleaseInfo;
 import 'ui/screens/messages_screen.dart';
+import 'ui/screens/settings_screen.dart' show SettingsScreen, SettingsTab;
 import 'state/providers.dart';
 import 'ui/neon/glass.dart';
 import 'ui/neon/neon.dart';
@@ -48,6 +50,7 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
   late final AppServices _services;
   Future<HostKeyDecision>? _openPrompt;
   StreamSubscription<AppMessage>? _fresh;
+  StreamSubscription<ReleaseInfo>? _newRelease;
 
   @override
   void initState() {
@@ -58,6 +61,19 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
     _fresh = services.companion.fresh.listen((m) {
       if (!services.users.can(Perm.messages)) return;
       rootMessengerKey.currentState?.showSnackBar(messageBar(m));
+    });
+    // 1.8.0: the check of the day found a newer HomeOps.
+    _newRelease = services.updates.found.listen((r) {
+      if (!services.users.can(Perm.settings)) return;
+      rootMessengerKey.currentState?.showSnackBar(SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 10),
+        content: Text('HomeOps ${r.version} is available.'),
+        action: SnackBarAction(
+          label: 'Update',
+          onPressed: () => rootNavigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen(initialTab: SettingsTab.about))),
+        ),
+      ));
     });
     // Host key prompts from user-initiated connections are shown as dialogs.
     services.connections.promptHandler = (prompt) {
@@ -86,6 +102,7 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
         _services.companion.foreground = true;
         _services.resumeBackground();
         _services.sync.onResume();
+        unawaited(_services.updates.checkDaily());
         _services.home.resume();
         _services.google.onResume();
         _services.health.onResume();
@@ -98,6 +115,7 @@ class _HomeOpsAppState extends ConsumerState<HomeOpsApp> {
   @override
   void dispose() {
     unawaited(_fresh?.cancel());
+    unawaited(_newRelease?.cancel());
     _lifecycle.dispose();
     _services.connections.promptHandler = null;
     super.dispose();

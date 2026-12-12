@@ -7,7 +7,7 @@
 ; are kept on uninstall.
 
 #ifndef AppVersion
-  #define AppVersion "1.7.0"
+  #define AppVersion "1.8.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\build\windows\stage\HomeOps"
@@ -63,3 +63,12 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; 1.8.0: an update started from HomeOps (Settings > About) runs this Setup
+; silently with /update=1 once HomeOps has closed; HomeOps opens again.
+Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
