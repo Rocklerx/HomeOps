@@ -17,7 +17,11 @@ import 'overview_screen.dart' show overviewParts;
 /// likings" and "... reorder home page contents (scenes, group, echo,
 /// appletv) to my liking of order".
 class LayoutSettings extends ConsumerWidget {
-  const LayoutSettings({super.key});
+  const LayoutSettings({super.key, this.anchor});
+
+  /// Marks a card for the Settings search (1.8.0): 'layout.tabs',
+  /// 'layout.overview', 'layout.home'.
+  final Widget Function(String id, Widget child)? anchor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,15 +31,16 @@ class LayoutSettings extends ConsumerWidget {
     final sections = [for (final n in layout.listed([for (final s in AppSection.navOrder) s.name])) AppSection.values.byName(n)];
     void save(LayoutPrefs l) => saveLayout(ref, l);
 
-    Widget card(String title, IconData icon, List<Widget> children, {String? subtitle}) => Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [SectionHeader(title: title, icon: icon, subtitle: subtitle), ...children]),
-          ),
-        );
+    Widget card(String id, String title, IconData icon, List<Widget> children, {String? subtitle}) {
+      final c = AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [SectionHeader(title: title, icon: icon, subtitle: subtitle), ...children]),
+      );
+      return Padding(padding: const EdgeInsets.only(bottom: 16), child: anchor?.call(id, c) ?? c);
+    }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       card(
+        'layout.tabs',
         'Tab bar and menu',
         Icons.view_week_outlined,
         subtitle: 'On a phone the first ${layout.tabCount} are in the tab bar, the others in More. The sidebar (tablet in landscape, computer) shows all of them in this order.',
@@ -66,7 +71,7 @@ class LayoutSettings extends ConsumerWidget {
         ('overview', 'Start page', Icons.dashboard_outlined, overviewParts),
         ('home', 'Home page', Icons.home_outlined, homeParts),
       ])
-        card(title, icon, subtitle: 'Top to bottom. Switch a part off to leave it out.', [
+        card('layout.$page', title, icon, subtitle: 'Top to bottom. Switch a part off to leave it out.', [
           ReorderList(
             ids: layout.order(page, parts.keys.toList()),
             title: (id) => parts[id] ?? id,

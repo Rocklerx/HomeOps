@@ -382,6 +382,88 @@ void main() {
 
     // 1.7.0 (owner): "regarding the play on other device option for
     // speakers, for now route it just like the native player do".
+    // 1.8.0 (owner): "sleep timer for music"; "if the timer ends let it wait
+    // till the currently playing song complete and turn off".
+    test('sleep timer: when the time is up the song plays to its end, then the music stops; Play starts the next song', () async {
+      final songs = await signedIn();
+      await music.playSongs(songs);
+      audio.report(const Duration(seconds: 10), of: const Duration(seconds: 180));
+      music.setSleepTimer(const Duration(milliseconds: 60));
+      expect(music.sleep.value, isNotNull);
+      expect(music.sleep.value!.afterSong, isFalse);
+      await _until(() => music.sleep.value?.afterSong ?? false);
+      expect(music.player.value.playing, isTrue, reason: 'the time is up, but the song goes on');
+      expect(audio.calls, isNot(contains('stop')));
+      // The song near its end: the music stops before the next one begins.
+      audio.report(const Duration(seconds: 179, milliseconds: 900), of: const Duration(seconds: 180));
+      await _until(() => audio.calls.contains('stop'));
+      expect(music.sleep.value, isNull);
+      expect(music.player.value.playing, isFalse);
+      expect(music.player.value.current!.id, 's2', reason: 'Play later starts the next song');
+      expect(music.player.value.position, Duration.zero);
+      await _until(() => sub.played.contains('s1'));
+      await music.resume();
+      expect(audio.queueIndex, 1);
+      expect(audio.calls.last, 'play s2');
+      expect(music.player.value.playing, isTrue);
+    });
+
+    test('sleep timer "after this song": also when the player has gone on by itself, it stops at the start of the next one', () async {
+      final songs = await signedIn();
+      await music.playSongs(songs);
+      music.sleepAfterThisSong();
+      expect(music.sleep.value!.afterSong, isTrue);
+      audio.finish(); // the player went on to s2 before HomeOps stopped it
+      await _until(() => audio.calls.contains('stop'));
+      expect(music.player.value.current!.id, 's2');
+      expect(music.player.value.position, Duration.zero);
+      expect(music.player.value.playing, isFalse);
+      expect(music.sleep.value, isNull);
+    });
+
+    test('sleep timer: the time is up while paused (nothing to stop); off again; a seek moves the stop', () async {
+      final songs = await signedIn();
+      await music.playSongs(songs);
+      await music.pause();
+      music.setSleepTimer(const Duration(milliseconds: 40));
+      await _until(() => music.sleep.value == null);
+      expect(audio.calls, isNot(contains('stop')));
+
+      await music.resume();
+      music.setSleepTimer(const Duration(minutes: 30));
+      expect(music.sleep.value!.left(DateTime.now()).inMinutes, inInclusiveRange(29, 30));
+      music.cancelSleepTimer();
+      expect(music.sleep.value, isNull);
+
+      // Waiting for the song: a seek back puts the stop later.
+      audio.report(const Duration(seconds: 100), of: const Duration(seconds: 180));
+      music.sleepAfterThisSong();
+      await music.seek(const Duration(seconds: 179, milliseconds: 800));
+      await _until(() => audio.calls.contains('stop'));
+      expect(music.player.value.current!.id, 's2');
+    });
+
+    test('a long pause lets the system player go (Android keeps the phone awake while it is held); Play goes on where it was', () async {
+      final quick = MusicService(shared: shared, local: local, secrets: secrets, audio: () => audio, httpClient: sub.client, releaseAfterPause: const Duration(milliseconds: 60));
+      addTearDown(quick.dispose);
+      expect(await quick.connect(_address, 'tester', 'test-pass'), isNull);
+      final songs = (await quick.client!.album('al-1')).songs;
+      await quick.playSongs(songs);
+      audio.report(const Duration(seconds: 42), of: const Duration(seconds: 180));
+      await _until(() => quick.player.value.position == const Duration(seconds: 42));
+      await quick.pause();
+      await _until(() => audio.calls.contains('stop'));
+      expect(quick.player.value.current!.id, 's1');
+      expect(quick.player.value.position, const Duration(seconds: 42));
+      await quick.resume();
+      expect(audio.calls.last, 'play s1 at 42', reason: 'the player gets the queue again, at the same place');
+      expect(quick.player.value.playing, isTrue);
+      // Playing: nothing is let go.
+      final stops = audio.calls.where((c) => c == 'stop').length;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(audio.calls.where((c) => c == 'stop').length, stops);
+    });
+
     test('the speaker button opens the system\'s own choice of speakers', () async {
       final songs = await signedIn();
       await music.playSongs(songs);

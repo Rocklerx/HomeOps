@@ -74,12 +74,7 @@ class _LibraryState extends ConsumerState<_Library> {
         IconButton(
           tooltip: 'Music server',
           icon: const Icon(Icons.tune),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => PageScaffold(
-                  title: 'Music server',
-                  body: Builder(builder: (c) => ListView(padding: pagePadding(c), children: const [MusicSetupCard(configured: true, change: true)])),
-                ),
-              )),
+          onPressed: () => Navigator.of(context).push(musicServerRoute(configured: true, change: true)),
         ),
       ],
       body: Column(
@@ -117,6 +112,15 @@ class _LibraryState extends ConsumerState<_Library> {
     );
   }
 }
+
+/// The music server's sign-in on a page of its own: the library's tune
+/// button, and the Settings search (1.8.0).
+Route<void> musicServerRoute({required bool configured, required bool change}) => MaterialPageRoute<void>(
+      builder: (_) => PageScaffold(
+        title: 'Music server',
+        body: Builder(builder: (c) => ListView(padding: pagePadding(c), children: [MusicSetupCard(configured: configured, change: change)])),
+      ),
+    );
 
 /// Sign-in to the music server (address, user name, password).
 class MusicSetupCard extends ConsumerStatefulWidget {

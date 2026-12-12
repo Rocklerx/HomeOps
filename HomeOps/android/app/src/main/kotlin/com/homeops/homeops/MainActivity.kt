@@ -121,6 +121,30 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 1.8.0 notifications with sound: when the phone keeps HomeOps'
+        // notifications silent, HomeOps opens the phone's own page for them
+        // (only the person can turn the sound on there).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "homeops/notify").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openSettings" -> result.success(openNotificationSettings())
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun openNotificationSettings(): Boolean {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        }
+        return try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
     }
 
     private fun iconComponent(icon: String) = ComponentName(packageName, "com.homeops.homeops.Icon$icon")

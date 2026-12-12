@@ -16,39 +16,52 @@ import '../../data/medication_repository.dart';
 import '../../data/repositories.dart';
 import '../../data/secret_store.dart';
 import '../../data/weather_repository.dart';
+import '../../data/home_repository.dart';
 import '../google/google_data.dart';
+import '../home/ha_client.dart';
+import '../home/home_service.dart';
 import '../sync/google_auth.dart';
 import '../weather/weather_service.dart';
 import 'companion_engine.dart';
+import 'companion_models.dart';
 import 'companion_service.dart';
 import 'notifier.dart';
 
 const _uniqueName = 'homeops-companion';
 const _taskName = 'homeops.companion.check';
 
-/// Android only, on devices that ring: every 30 minutes (with a network,
-/// when Android allows it) HomeOps reads the weather and Calendar/Tasks and
-/// runs the message rules while it is closed, so rain, event and task
-/// messages come in time. Servers and backups are not checked from the
+/// The iPhone's background task: the same name as in Info.plist
+/// (BGTaskSchedulerPermittedIdentifiers) and AppDelegate.swift.
+const iosBackgroundTask = 'homeops.companion.check';
+
+/// On phones that ring, while HomeOps is closed: HomeOps reads the weather,
+/// Calendar/Tasks and (1.8.0) Home Assistant's devices and runs the message
+/// rules, so rain, event, task and "device offline" messages come in time.
+/// Android: every 15 minutes (with a network, when Android allows it; 30
+/// before 1.8.0). 1.8.0, the iPhone: when iOS lets it run (iOS decides,
+/// often less often). Servers and backups are not checked from the
 /// background (that needs the app open); the time-based reminders are
 /// planned ahead anyway.
 abstract final class BackgroundCheck {
   static Future<void> update({required bool ringsHere}) async {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
     try {
       final wm = Workmanager();
+      final name = Platform.isIOS ? iosBackgroundTask : _uniqueName;
       if (!ringsHere) {
-        await wm.cancelByUniqueName(_uniqueName);
+        await wm.cancelByUniqueName(name);
         return;
       }
       await wm.initialize(backgroundDispatcher);
       await wm.registerPeriodicTask(
-        _uniqueName,
+        name,
         _taskName,
-        frequency: const Duration(minutes: 30),
+        frequency: Platform.isIOS ? const Duration(minutes: 20) : const Duration(minutes: 15),
         initialDelay: const Duration(minutes: 15),
         constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+        // Update: the task of 1.7.0 (every 30 minutes) gets the new spacing,
+        // and its timing is kept.
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
       );
     } catch (e) {
       log.w('companion', 'Background check not available', e);
@@ -69,7 +82,7 @@ void backgroundDispatcher() {
 }
 
 /// One background run (also called by tests with an open [db]).
-Future<void> runBackgroundCheck({AppDatabase? db, MessageNotifier? notifier, SecretStore? secrets, GoogleOAuthConfig? google, DateTime Function()? clock}) async {
+Future<void> runBackgroundCheck({AppDatabase? db, MessageNotifier? notifier, SecretStore? secrets, GoogleOAuthConfig? google, DateTime Function()? clock, HaConnector? haConnector}) async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   final now = (clock ?? DateTime.now)();
@@ -94,11 +107,26 @@ Future<void> runBackgroundCheck({AppDatabase? db, MessageNotifier? notifier, Sec
     final backups = BackupRepository(database);
     final note = notifier ?? LocalMessageNotifier(onAction: (_, _) {});
     if (note is LocalMessageNotifier) await note.init();
+    // 1.8.0: the devices of the Home page, as Home Assistant reports them
+    // now (only while the "home device offline" rule is on).
+    final devices = [for (final d in HomeRepository(database, shared).devices()) if (!d.hidden) d];
+    final watching = repo.rules().any((r) => r.enabled && r.kind == RuleKind.homeDevice);
+    final states = devices.isNotEmpty && watching ? await HomeService.fetchStates(shared: shared, secrets: store, connector: haConnector) : null;
+    final byId = {for (final e in states ?? const <HaEntity>[]) e.entityId: e};
+    final homeDevices = [
+      for (final d in devices)
+        if (byId[d.entityId] case final e?)
+          HomeDeviceHealth(entityId: d.entityId, name: d.name.isNotEmpty ? d.name : e.name, available: !e.unavailable, since: e.lastChanged)
+        else
+          HomeDeviceHealth(entityId: d.entityId, name: d.name.isNotEmpty ? d.name : d.entityId, available: null),
+    ];
     CompanionContext context(DateTime at) {
       final main = weather.main;
       return CompanionContext(
         now: at,
         quiet: shared.quietHours,
+        homeReachable: states != null,
+        homeDevices: homeDevices,
         medicines: meds.all(includeInactive: false),
         dosesToday: meds.entryIdsAround(at),
         forecast: main?.forecast,

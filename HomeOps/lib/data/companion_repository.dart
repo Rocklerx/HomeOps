@@ -49,7 +49,7 @@ class CompanionRepository {
   /// 2 (1.5.1, the owner's wish): no "Take a break"; Good morning, Have a
   /// nice day, Remember to eat dinner and Good night are shown in the
   /// greeting of "Today" instead of as notifications.
-  static const defaultsVersion = 2;
+  static const defaultsVersion = 3;
 
   /// The default rules that are greetings (since version 2).
   static const greetingDefaults = {'default.good_morning', 'default.nice_day', 'default.dinner', 'default.good_night'};
@@ -99,12 +99,24 @@ class CompanionRepository {
       r('event', RuleKind.event, 'Your next calendar event is approaching', params: {'before': 15}),
       r('rain', RuleKind.rain, 'Rain is expected soon', params: {'within': 60, 'chance': 60}),
       r('server_offline', RuleKind.serverOffline, 'One of your servers is offline', important: true, params: {'after': 10}),
+      // 1.8.0 (version 3).
+      r('home_device', RuleKind.homeDevice, 'A home device is offline', params: {'after': 5, 'back': 0}),
       r('backup', RuleKind.backup, 'Your backup failed', important: true),
       r('disk', RuleKind.disk, 'External drive', params: {'full': 90}),
       r('good_night', RuleKind.scheduled, 'Good night', times: ['22:30'], params: {'context': 'night', 'greeting': true}),
     ];
     _db.transaction(() {
+      // 1.8.0 (version 3): the new default rules for someone who already
+      // has the others (his own changes to those stay).
       if (have >= 1) {
+        for (final d in defaults.where((d) => d.id == 'default.home_device')) {
+          if (rule(d.id) == null) {
+            final row = d.toRow();
+            _db.db.execute('INSERT INTO reminder_rules (${row.keys.join(', ')}) VALUES (${List.filled(row.length, '?').join(', ')})', row.values.toList());
+          }
+        }
+      }
+      if (have == 1) {
         // From version 1 (1.3 to 1.5.0): the owner's rules are kept as he
         // set them; "Take a break" goes, and the four friendly messages
         // become greetings (their times, days and texts stay).
@@ -138,7 +150,8 @@ class CompanionRepository {
           final row = old.copyWith(params: params, important: false).toRow();
           _db.db.execute('UPDATE reminder_rules SET params = ?, important = ?, updated_at = ? WHERE id = ?', [row['params'], row['important'], t.millisecondsSinceEpoch, id]);
         }
-      } else {
+      } else if (have == 0) {
+        // A new install: all the default rules.
         for (final d in defaults) {
           if (rule(d.id) == null) {
             final row = d.toRow();

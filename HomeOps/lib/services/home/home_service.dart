@@ -202,6 +202,28 @@ class HomeService {
 
   Future<bool> hasToken() async => ((await _secrets.read(SecretKeys.homeAssistantToken)) ?? '').isNotEmpty;
 
+  /// 1.8.0, the background check (no live connection there): every state
+  /// from the first address that answers (Tailscale first, as it is
+  /// encrypted). Null when Home Assistant is not set up or does not answer.
+  static Future<List<HaEntity>?> fetchStates({required SharedSettings shared, required SecretStore secrets, HaConnector? connector, Duration timeout = const Duration(seconds: 8)}) async {
+    final token = await secrets.read(SecretKeys.homeAssistantToken);
+    final list = [?parseAddress(shared.get(tailscaleUrlKey) ?? ''), ?parseAddress(shared.get(homeUrlKey) ?? '')];
+    if (token == null || token.isEmpty || list.isEmpty) return null;
+    final connect = connector ?? HaConnection.connect;
+    for (final u in list) {
+      HaConnection? c;
+      try {
+        c = await connect(u, token, timeout: timeout);
+        return await c.states();
+      } catch (e) {
+        log.d('home', 'Background states from ${u.host}: $e');
+      } finally {
+        await c?.close();
+      }
+    }
+    return null;
+  }
+
   /// Saves the addresses (synced) and, if given, a new token (secure
   /// storage; synced inside the encrypted sync), then connects.
   Future<void> configure({required String home, required String tailscale, String? token}) async {

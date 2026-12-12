@@ -153,6 +153,7 @@ class CompanionService {
   static String? _ownSection(AppMessage m) => switch (m.kind) {
         RuleKind.rain => 'weather',
         RuleKind.serverOffline || RuleKind.disk => 'servers',
+        RuleKind.homeDevice => 'home',
         _ => null,
       };
 

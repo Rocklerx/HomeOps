@@ -79,6 +79,22 @@ class SyncException implements Exception {
   String toString() => message;
 }
 
+/// What [SyncService.checkPassphrase] found (1.8.0, forgotten admin
+/// password).
+enum PassphraseCheck {
+  /// It is the sync passphrase.
+  right,
+  wrong,
+
+  /// Google Drive could not be reached and this device has no copy of the
+  /// description file to check against.
+  offline,
+
+  /// No sync here (this build has no Google sign-in, nobody is signed in,
+  /// or there is no synced data): there is no passphrase to check.
+  noSync,
+}
+
 /// Google Drive sync of servers, passwords, SSH keys, host keys, web
 /// addresses and the medicine log, end-to-end encrypted (see
 /// [SyncCrypto]). Syncs at start, when the app comes back to the
@@ -237,6 +253,7 @@ class SyncService {
       if (previous != null && previous != mail) {
         // Another account: start over.
         await _secrets.delete(dataKeyName);
+        await _secrets.delete(metaCopyName);
         _engine.resetState();
       }
       _settings.set('sync.account', mail);
@@ -281,9 +298,68 @@ class SyncService {
     final store = _storeFor(auth);
     final files = await store.list();
     final f = files.where((f) => f.name == SyncMeta.fileName).firstOrNull;
-    if (f == null) return null;
+    if (f == null) {
+      await _secrets.delete(metaCopyName);
+      return null;
+    }
     final j = jsonDecode(utf8.decode(await store.download(f.id)));
-    return (SyncMeta.fromJson((j as Map).cast<String, Object?>()), f.id);
+    final meta = SyncMeta.fromJson((j as Map).cast<String, Object?>());
+    await _keepMeta(meta);
+    return (meta, f.id);
+  }
+
+  /// This device's copy of the description file (1.8.0), in secure storage
+  /// next to the data key: the forgotten admin password can be reset with
+  /// the sync passphrase without the internet too. Never synced.
+  static const metaCopyName = 'sync.meta';
+
+  Future<void> _keepMeta(SyncMeta meta) async {
+    final j = jsonEncode(meta.toJson());
+    if (await _secrets.read(metaCopyName) != j) await _secrets.write(metaCopyName, j);
+  }
+
+  Future<SyncMeta?> _keptMeta() async {
+    try {
+      final j = await _secrets.read(metaCopyName);
+      return j == null ? null : SyncMeta.fromJson((jsonDecode(j) as Map).cast<String, Object?>());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether [checkPassphrase] can tell on this device: sync is set up here
+  /// (or was, and the description file was kept).
+  Future<bool> canCheckPassphrase() async {
+    if (_auth == null) return false;
+    final p = status.value.phase;
+    return p == SyncPhase.ready || p == SyncPhase.needsPassphrase || await _keptMeta() != null;
+  }
+
+  /// Forgot the admin password (1.8.0): whether [passphrase] is the sync
+  /// passphrase. Google Drive's description file decides (a passphrase
+  /// changed on another device counts); without the internet, the copy this
+  /// device kept the last time it read it.
+  Future<PassphraseCheck> checkPassphrase(String passphrase) async {
+    final auth = _auth;
+    if (auth == null || passphrase.isEmpty) return auth == null ? PassphraseCheck.noSync : PassphraseCheck.wrong;
+    SyncMeta? meta;
+    var reached = false;
+    if (await auth.isSignedIn) {
+      try {
+        meta = (await _readMeta(auth).timeout(const Duration(seconds: 20)))?.$1;
+        reached = true;
+      } catch (e) {
+        log.w('sync', 'Passphrase check: Google Drive not reached ($e)');
+      }
+    }
+    if (!reached) meta = await _keptMeta();
+    if (meta == null) return reached || await _secrets.read(dataKeyName) == null ? PassphraseCheck.noSync : PassphraseCheck.offline;
+    try {
+      await meta.unlock(passphrase);
+      return PassphraseCheck.right;
+    } on SyncDecryptError {
+      return PassphraseCheck.wrong;
+    }
   }
 
   /// First device: protects the new sync data with [passphrase].
@@ -301,6 +377,7 @@ class SyncService {
       }
       final (meta, key) = await SyncMeta.create(passphrase);
       await _storeFor(auth).upload(SyncMeta.fileName, Uint8List.fromList(utf8.encode(jsonEncode(meta.toJson()))));
+      await _keepMeta(meta);
       await _secrets.write(dataKeyName, base64.encode(key));
       _engine.resetState();
       status.value = status.value.copyWith(phase: SyncPhase.ready, busy: false);
@@ -348,6 +425,7 @@ class SyncService {
       final meta = await _readMeta(auth);
       final next = await SyncMeta.rewrap(base64.decode(cached), passphrase, created: meta?.$1.created);
       await _storeFor(auth).upload(SyncMeta.fileName, Uint8List.fromList(utf8.encode(jsonEncode(next.toJson()))), existingId: meta?.$2);
+      await _keepMeta(next);
       status.value = status.value.copyWith(busy: false);
     } catch (e) {
       _fail(e);
@@ -427,6 +505,7 @@ class SyncService {
     _stopAutomatic();
     await _auth?.signOut();
     await _secrets.delete(dataKeyName);
+    await _secrets.delete(metaCopyName);
     _store = null;
     status.value = SyncStatus(phase: _auth == null ? SyncPhase.notConfigured : SyncPhase.signedOut);
   }
@@ -443,6 +522,7 @@ class SyncService {
         await store.delete(f.id);
       }
       await _secrets.delete(dataKeyName);
+      await _secrets.delete(metaCopyName);
       _engine.resetState();
       _stopAutomatic();
       status.value = status.value.copyWith(phase: SyncPhase.needsNewPassphrase, busy: false, devices: const []);

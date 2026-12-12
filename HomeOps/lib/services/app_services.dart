@@ -57,6 +57,7 @@ import 'sync/google_auth.dart';
 import 'sync/sync_engine.dart';
 import '../data/users.dart' show AppUser, Perm;
 import 'sync/sync_service.dart';
+import 'sync/sync_store.dart' show SyncStore;
 import 'systemd/systemd_service.dart';
 import 'users/user_service.dart';
 import 'terminal/terminal_manager.dart';
@@ -77,6 +78,7 @@ class AppServices {
     http.Client? musicClient,
     AudioOut Function()? audioOut,
     this.webSession,
+    SyncStore Function(GoogleAuth auth)? syncStore,
   })  : servers = ServerRepository(db),
         weatherRepo = WeatherRepository(db),
         keys = KeyRepository(db),
@@ -213,6 +215,7 @@ class AppServices {
       settings: settingsRepo,
       engine: syncEngine,
       auth: googleAuth,
+      storeFactory: syncStore,
       deviceName: _deviceName,
     );
     google = GoogleDataService(db: db, settings: settingsRepo, auth: googleAuth, client: googleClient);
@@ -284,6 +287,14 @@ class AppServices {
     await notifier.init();
     services.companion.notifier = notifier;
     services.companion.start();
+    // 1.8.0: a phone that rings asks once for the permission to notify (the
+    // iPhone shows nothing without it, nor does Android 13 and later). Later
+    // the Message rules page shows the state and the phone's settings.
+    const askedKey = 'notify.permission.asked';
+    if (services.ringsHere && services.settingsRepo.all()[askedKey] != '1') {
+      services.settingsRepo.set(askedKey, '1');
+      unawaited(notifier.requestPermission());
+    }
     unawaited(BackgroundCheck.update(ringsHere: services.ringsHere));
     unawaited(services.music.start());
     services.webLink.start();
@@ -348,6 +359,7 @@ class AppServices {
     http.Client? musicClient,
     AudioOut Function()? audioOut,
     WebSession? webSession,
+    SyncStore Function(GoogleAuth auth)? syncStore,
   }) =>
       AppServices._(
         db: AppDatabase.inMemory(),
@@ -361,6 +373,8 @@ class AppServices {
         // Tests never play sound.
         audioOut: audioOut ?? SilentAudioOut.new,
         webSession: webSession,
+        // A stand-in for Google Drive (never the real one in tests).
+        syncStore: syncStore,
       );
 
   final AppDatabase db;
@@ -476,9 +490,19 @@ class AppServices {
         }
       }
     }
+    // 1.8.0: the devices of the Home page, as Home Assistant reports them.
+    final homeDevices = [
+      for (final d in home.visibleDevices())
+        if (home.entity(d.entityId) case final e?)
+          HomeDeviceHealth(entityId: d.entityId, name: home.nameOf(d), available: !e.unavailable, since: e.lastChanged)
+        else
+          HomeDeviceHealth(entityId: d.entityId, name: home.nameOf(d), available: null),
+    ];
     return CompanionContext(
       now: now,
       quiet: shared.quietHours,
+      homeReachable: home.status.value.phase == HomePhase.connected,
+      homeDevices: homeDevices,
       medicines: medications.all(includeInactive: false),
       // 1.6.0: the medicine day starts at 2:00 AM, so around midnight two
       // calendar days count.

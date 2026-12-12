@@ -51,6 +51,8 @@ class TerminalTextInput extends StatefulWidget {
     this.onAction,
     this.onComposing,
     this.caretRect,
+    this.onCursorMove,
+    this.cellWidth,
     this.deleteDetection = false,
     this.keyboardType = TextInputType.visiblePassword,
     this.keyboardAppearance = Brightness.dark,
@@ -74,6 +76,14 @@ class TerminalTextInput extends StatefulWidget {
 
   /// The terminal cursor in global coordinates, used to place IME windows.
   final Rect? Function()? caretRect;
+
+  /// 1.8.0: the keyboard's own cursor control (on the iPhone: touch and
+  /// hold the space bar, then slide) moves the shell's cursor by this many
+  /// characters (negative: to the left), with arrow keys.
+  final ValueChanged<int>? onCursorMove;
+
+  /// The width of one character cell, in logical pixels (for [onCursorMove]).
+  final double Function()? cellWidth;
 
   /// Keeps two spaces before the cursor, so keyboards that report backspace
   /// only as a text deletion (not as a key event) can report it before
@@ -304,8 +314,36 @@ class TerminalTextInputState extends State<TerminalTextInput> with TextInputClie
   @override
   void performPrivateCommand(String action, Map<String, dynamic> data) {}
 
+  /// Where the slide on the space bar began, and how many characters the
+  /// cursor has been moved since.
+  Offset? _floatStart;
+  int _floatMoved = 0;
+
+  /// The iPhone keyboard's space-bar trackpad (iOS sends it as a floating
+  /// cursor): one arrow key per character width of sliding. Up and down are
+  /// left out (in a shell they would page through the history).
   @override
-  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+  void updateFloatingCursor(RawFloatingCursorPoint point) {
+    final move = widget.onCursorMove;
+    if (move == null) return;
+    switch (point.state) {
+      case FloatingCursorDragState.Start:
+        _floatStart = point.offset ?? Offset.zero;
+        _floatMoved = 0;
+      case FloatingCursorDragState.Update:
+        final start = _floatStart;
+        final w = widget.cellWidth?.call() ?? 0;
+        if (start == null || point.offset == null || w <= 0) return;
+        final steps = ((point.offset!.dx - start.dx) / w).truncate();
+        if (steps != _floatMoved) {
+          move(steps - _floatMoved);
+          _floatMoved = steps;
+        }
+      case FloatingCursorDragState.End:
+        _floatStart = null;
+        _floatMoved = 0;
+    }
+  }
 
   @override
   void showAutocorrectionPromptRect(int start, int end) {}

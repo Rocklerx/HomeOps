@@ -344,14 +344,17 @@ class WebCore {
       'input:focus{outline:none;border-color:#4c8dff}button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:10px;'
       'background:#4c8dff;color:#fff;font-size:16px;font-weight:600;cursor:pointer}'
       '.e{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:#3a1416;color:#ffb4b4;font-size:14px}'
-      '.i{display:block;width:48px;height:48px;margin:0 0 14px}</style></head>'
+      '.i{display:block;width:48px;height:48px;margin:0 0 14px}.f{margin:18px 0 0;font-size:13px}</style></head>'
       '<body><main>${icon == null ? '' : '<img class="i" src="${_esc(icon)}" alt="">'}<h1>HomeOps</h1><p>Sign in with the HomeOps admin user name and password.</p>'
       '<form method="post" action="/login" autocomplete="on">'
       '<label for="u">User name</label><input id="u" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>'
       '<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>'
       '<button type="submit">Sign in</button>'
       '${message == null ? '' : '<div class="e" role="alert">${_esc(message)}</div>'}'
-      '</form></main></body></html>';
+      // 1.8.0: a forgotten password is reset in the app (with the sync
+      // passphrase); the device that connected the website sends it here.
+      '</form><p class="f">Forgot the password? In the HomeOps app: Admin sign-in, then "Forgot password?", with your sync passphrase. '
+      'This website gets the new password from the device that connected it.</p></main></body></html>';
 
   // ---- the app's calls -------------------------------------------------------
 

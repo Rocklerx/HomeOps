@@ -3,6 +3,9 @@ import AVKit
 import Flutter
 import HealthKit
 import UIKit
+import UserNotifications
+import flutter_local_notifications
+import workmanager_apple
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -10,6 +13,23 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // 1.8.0 notifications on the iPhone (owner: "i do not receive
+    // notifications in the iphone"): shown also while HomeOps is open, and
+    // their Done / Snooze / Skip buttons reach HomeOps.
+    UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
+    // The plugins in the background engines: a notification button pressed
+    // while HomeOps is closed, and the background check.
+    FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    // The background check (rain, calendar, tasks, home devices): iOS runs
+    // it when it decides, at the earliest 20 minutes apart. With the UIScene
+    // life cycle the launch handlers must be registered here.
+    WorkmanagerPlugin.registerLaunchHandlers()
+    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "homeops.companion.check", earliestBeginInSeconds: NSNumber(value: 20 * 60))
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

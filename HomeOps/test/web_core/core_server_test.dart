@@ -157,6 +157,10 @@ void main() {
     r = await req('GET', '/login');
     expect(r.$1, HttpStatus.ok);
     expect(r.$3, contains('name="password"'));
+    // 1.8.0: where a forgotten password is reset (only text: no way to
+    // reset it here).
+    expect(r.$3, contains('Forgot the password? In the HomeOps app'));
+    expect(r.$3, isNot(contains('passphrase"')), reason: 'no passphrase field on the website');
     expect(r.$2['content-security-policy'], contains("default-src 'none'"));
     expect(r.$2['x-frame-options'], 'DENY');
     // Same-origin referrers: a browser then sends the sign-in form with this

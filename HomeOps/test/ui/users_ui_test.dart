@@ -1,12 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeops/app.dart';
 import 'package:homeops/data/layout_prefs.dart';
 import 'package:homeops/data/medication_repository.dart';
+import 'package:homeops/data/secret_store.dart';
 import 'package:homeops/models/server.dart';
 import 'package:homeops/services/app_services.dart';
+import 'package:homeops/services/sync/google_auth.dart';
+import 'package:homeops/services/sync/sync_crypto.dart';
+import 'package:homeops/services/sync/sync_service.dart';
+import 'package:homeops/services/sync/sync_store.dart';
+import 'package:homeops/services/users/user_service.dart';
 import 'package:homeops/state/providers.dart';
 import 'package:homeops/ui/neon/glass.dart';
 import 'package:homeops/ui/screens/medication_screen.dart';
@@ -23,10 +31,18 @@ Future<void> _settle(WidgetTester tester, {int frames = 8}) async {
   }
 }
 
-Future<AppServices> _pump(WidgetTester tester, {required Future<void> Function(AppServices s) seed}) async {
+/// Lets real time pass (key derivation runs in isolates) until [done].
+Future<void> _waitFor(WidgetTester tester, bool Function() done, {int seconds = 40}) async {
+  for (var i = 0; i < seconds * 4 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<AppServices> _pump(WidgetTester tester, {required Future<void> Function(AppServices s) seed, AppServices? services}) async {
   tester.view.physicalSize = _phone;
   tester.view.devicePixelRatio = 1.0;
-  final s = AppServices.forTesting();
+  final s = services ?? AppServices.forTesting();
   await tester.runAsync(() => seed(s));
   await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const HomeOpsApp()));
   await _settle(tester);
@@ -111,6 +127,76 @@ void main() {
     await _settle(tester);
     expect(find.text('Who is using HomeOps?'), findsNothing);
     expect(_tabs(tester), containsAll(['Overview', 'Files', 'More']));
+    await _unmount(tester, s);
+  });
+
+  // 1.8.0 (owner): "forgot password options for signin - currently there is
+  // no way to recover if admin forgets his password, we have to fix it".
+  testWidgets('"Forgot password?" on the admin sign-in: the sync passphrase, then a new password', (tester) async {
+    const pass = 'correct horse battery staple';
+    final drive = MemorySyncStore();
+    final s = await _pump(
+      tester,
+      services: AppServices.forTesting(
+        secrets: MemorySecretStore(),
+        googleConfig: GoogleOAuthConfig(clientId: 'test-client', clientSecret: 'test-secret'),
+        syncStore: (_) => drive,
+      ),
+      seed: (s) async {
+        // Sync set up: signed in (a stand-in token), the description file
+        // on the stand-in Drive, its copy and the data key on this device.
+        await s.secrets.write(GoogleAuth.refreshKey, 'test-refresh-token');
+        final (meta, key) = await SyncMeta.create(pass);
+        await drive.upload(SyncMeta.fileName, Uint8List.fromList(utf8.encode(jsonEncode(meta.toJson()))));
+        await s.secrets.write(SyncService.metaCopyName, jsonEncode(meta.toJson()));
+        await s.secrets.write(SyncService.dataKeyName, base64.encode(key));
+        await s.users.setAdmin(name: 'Owner', username: 'owner', password: 'old-password');
+        s.users.saveUser(s.users.newUser('Guest'));
+        s.users.logOut();
+      },
+    );
+    expect(find.text('Who is using HomeOps?'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Owner, admin, sign in'));
+    await _settle(tester);
+    await tester.tap(find.text('Forgot password?'));
+    await _settle(tester);
+    expect(find.text('Forgot the admin password'), findsOneWidget);
+    final passphrase = find.widgetWithText(TextField, 'Sync passphrase');
+    expect(passphrase, findsOneWidget);
+    expect(find.widgetWithText(TextField, 'owner'), findsOneWidget, reason: 'the user name is shown (and can be changed)');
+    await tester.enterText(passphrase, 'not the passphrase');
+    await tester.enterText(find.widgetWithText(TextField, 'New password (at least 6)'), 'new-password');
+    await tester.enterText(find.widgetWithText(TextField, 'New password again'), 'new-password');
+    await tester.tap(find.widgetWithText(FilledButton, 'Set the new password'));
+    await _waitFor(tester, () => find.text('That is not the sync passphrase.').evaluate().isNotEmpty);
+    expect(find.text('That is not the sync passphrase.'), findsOneWidget);
+    await tester.enterText(passphrase, pass);
+    await tester.tap(find.widgetWithText(FilledButton, 'Set the new password'));
+    await _waitFor(tester, () => find.text('Who is using HomeOps?').evaluate().isEmpty);
+    await _settle(tester);
+    expect(find.text('Who is using HomeOps?'), findsNothing, reason: 'the admin is signed in');
+    expect(_tabs(tester), containsAll(['Overview', 'Files', 'More']));
+    s.users.logOut();
+    expect(await tester.runAsync(() => s.users.signInAdmin('owner', 'old-password')), isFalse);
+    expect(await tester.runAsync(() => s.users.signInAdmin('owner', 'new-password')), isTrue);
+    await _settle(tester);
+    await _unmount(tester, s);
+  });
+
+  testWidgets('"Forgot password?" on a device without sync says what can be done instead', (tester) async {
+    final s = await _pump(tester, seed: (s) async {
+      await s.users.setAdmin(name: 'Owner', username: 'owner', password: 'old-password');
+      s.users.logOut();
+    });
+    await tester.tap(find.bySemanticsLabel('Owner, admin, sign in'));
+    await _settle(tester);
+    await tester.tap(find.text('Forgot password?'));
+    await _settle(tester);
+    expect(find.text(UserService.forgotWithoutSync), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Sync passphrase'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    await _settle(tester);
+    expect(find.text('Who is using HomeOps?'), findsOneWidget, reason: 'nothing changed');
     await _unmount(tester, s);
   });
 

@@ -25,6 +25,10 @@ enum RuleKind {
   /// "One of your servers is offline".
   serverOffline('Server offline'),
 
+  /// 1.8.0: "`device` is offline" (a device of the Home page that Home
+  /// Assistant reports as unavailable).
+  homeDevice('Home device offline'),
+
   /// "Your backup failed" (or did not run).
   backup('Backup failed'),
 

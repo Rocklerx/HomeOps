@@ -31,6 +31,7 @@ IconData messageIcon(RuleKind k) => switch (k) {
       RuleKind.event => Icons.event,
       RuleKind.rain => Icons.umbrella,
       RuleKind.serverOffline => Icons.cloud_off,
+      RuleKind.homeDevice => Icons.sensors_off,
       RuleKind.backup => Icons.backup_outlined,
       RuleKind.disk => Icons.usb,
     };
@@ -509,6 +510,94 @@ class MessageCard extends ConsumerWidget {
 }
 
 /// Rules, quiet hours and notifications of this device.
+/// 1.8.0 (owner: "notifications are coming in silence, it must have a
+/// sound"): whether this phone lets HomeOps' notifications ring, a test
+/// notification, and the phone's own settings for them (only the person
+/// can turn a silenced app's sound on again).
+class NotificationSoundCheck extends StatefulWidget {
+  const NotificationSoundCheck({super.key, required this.notifier});
+  final MessageNotifier notifier;
+
+  @override
+  State<NotificationSoundCheck> createState() => _NotificationSoundCheckState();
+}
+
+class _NotificationSoundCheckState extends State<NotificationSoundCheck> with WidgetsBindingObserver {
+  NoteSound? _state;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from the phone's settings: look again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final s = await widget.notifier.soundState();
+    if (mounted) setState(() => _state = s);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _state;
+    if (s == null || s == NoteSound.unknown) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final (icon, color, text) = switch (s) {
+      NoteSound.on => (Icons.volume_up_outlined, AppColors.success, 'Notifications on this phone come with a sound.'),
+      NoteSound.silent => (
+          Icons.volume_off_outlined,
+          AppColors.warning,
+          'This phone keeps HomeOps\' notifications silent. Turn the sound on in the phone\'s settings for HomeOps (Notifications).',
+        ),
+      NoteSound.blocked => (Icons.notifications_off_outlined, AppColors.danger, 'This phone does not allow HomeOps\' notifications. Allow them in the phone\'s settings.'),
+      NoteSound.unknown => (Icons.help_outline, theme.colorScheme.onSurfaceVariant, ''),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+        ]),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          OutlinedButton.icon(
+            onPressed: s == NoteSound.blocked
+                ? null
+                : () async {
+                    final ok = await widget.notifier.test();
+                    if (context.mounted) showSnack(context, ok ? 'Test notification sent.' : 'The phone did not take the notification.', error: !ok);
+                  },
+            icon: const Icon(Icons.notifications_active_outlined, size: 18),
+            label: const Text('Send a test notification'),
+          ),
+          if (s != NoteSound.on)
+            FilledButton.tonalIcon(
+              onPressed: () => unawaited(widget.notifier.openSettings()),
+              icon: const Icon(Icons.settings_outlined, size: 18),
+              label: const Text('Phone settings'),
+            ),
+        ]),
+      ]),
+    );
+  }
+}
+
 class MessageRulesScreen extends ConsumerWidget {
   const MessageRulesScreen({super.key});
 
@@ -605,6 +694,7 @@ class MessageRulesScreen extends ConsumerWidget {
                   'This device ${services.ringsHere ? 'rings' : 'stays quiet'}.',
                   style: Neon.muted(context, size: 12),
                 ),
+                if (services.ringsHere) NotificationSoundCheck(notifier: services.companion.notifier),
               ],
             ),
           ),
@@ -652,6 +742,7 @@ String ruleSummary(ReminderRule r) {
     RuleKind.event => '${r.param('before', 15)} min before each event',
     RuleKind.rain => 'chance ${r.param('chance', 60)} % within ${r.param('within', 60)} min',
     RuleKind.serverOffline => 'after ${r.param('after', 10)} min offline',
+    RuleKind.homeDevice => 'a device of the Home page, after ${r.param('after', 5)} min offline${r.param('back', 0) == 1 ? ', and when it is back' : ''}',
     RuleKind.backup => 'failed or overdue backup jobs',
     RuleKind.disk => 'not connected, or ${r.param('full', 90)} % full',
   };
@@ -679,6 +770,9 @@ class _RuleEditorState extends State<_RuleEditor> {
   late final Set<int> _days = {...widget.rule?.days ?? const [1, 2, 3, 4, 5, 6, 7]};
   late bool _important = widget.rule?.important ?? false;
   late final Map<String, Object?> _params = {...?widget.rule?.params};
+
+  /// Home devices left out of the "home device offline" rule.
+  late final Set<String> _skipped = {for (final x in (_params['skip'] is List ? _params['skip']! as List : const [])) '$x'};
 
   RuleKind get _kind => widget.rule?.kind ?? RuleKind.scheduled;
 
@@ -783,6 +877,37 @@ class _RuleEditorState extends State<_RuleEditor> {
                 _number('within', 'Within the next (minutes)', 60, min: 15, max: 120),
               ],
               if (_kind == RuleKind.serverOffline) _number('after', 'Offline for at least (minutes)', 10, max: 240),
+              // 1.8.0: the devices of the Home page that Home Assistant
+              // reports as unavailable.
+              if (_kind == RuleKind.homeDevice) ...[
+                _number('after', 'Offline for at least (minutes)', 5, max: 240),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Also when it is back online'),
+                  value: _params['back'] == 1,
+                  onChanged: (v) => setState(() => _params['back'] = v ? 1 : 0),
+                ),
+                const SizedBox(height: 4),
+                Text('Devices', style: Theme.of(context).textTheme.titleSmall),
+                for (final d in services.home.visibleDevices())
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(services.home.nameOf(d)),
+                    subtitle: Text(d.entityId),
+                    value: !_skipped.contains(d.entityId),
+                    onChanged: (v) => setState(() {
+                      if (v ?? false) {
+                        _skipped.remove(d.entityId);
+                      } else {
+                        _skipped.add(d.entityId);
+                      }
+                      _params['skip'] = [..._skipped];
+                    }),
+                  ),
+                if (services.home.visibleDevices().isEmpty)
+                  Text('No devices on the Home page yet.', style: Theme.of(context).textTheme.bodySmall),
+              ],
               if (_kind == RuleKind.disk) _number('full', 'Warn when full (%)', 90, min: 50, max: 99),
               // 1.5.1: a friendly message is the greeting of "Today" (scene
               // times stay messages: they offer or run their scene).

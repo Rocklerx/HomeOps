@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton, kTouchSlop, kLongPressTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,18 +45,36 @@ const _homeOpsTerminalTheme = TerminalTheme(
 
 bool get _isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-/// Terminal shortcuts: Ctrl+Shift+C/V copy/paste (Ctrl+C stays SIGINT),
-/// Ctrl+V and Shift+Insert paste, Ctrl+Insert copy, Ctrl+Shift+A select all.
-/// Ctrl+A is passed to the shell (readline / tmux / screen).
+/// 1.8.0: HomeOps' own copy, paste and select all (xterm's would copy
+/// without a word, paste many lines without asking, and select only the
+/// visible screen).
+class TerminalCopyIntent extends Intent {
+  const TerminalCopyIntent();
+}
+
+class TerminalPasteIntent extends Intent {
+  const TerminalPasteIntent();
+}
+
+class TerminalSelectAllIntent extends Intent {
+  const TerminalSelectAllIntent();
+}
+
+/// Terminal shortcuts: Ctrl+Shift+C/V copy/paste, Ctrl+V and Shift+Insert
+/// paste, Ctrl+Insert copy, Ctrl+Shift+A select all (Cmd on a Mac or iPad
+/// keyboard). Ctrl+C copies when text is selected and is the shell's
+/// interrupt otherwise (as in Windows Terminal; see the key handler). Ctrl+A
+/// is passed to the shell (readline / tmux / screen).
 final Map<ShortcutActivator, Intent> _terminalShortcuts = {
-  const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): CopySelectionTextIntent.copy,
-  const SingleActivator(LogicalKeyboardKey.insert, control: true): CopySelectionTextIntent.copy,
-  const SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true): const PasteTextIntent(SelectionChangedCause.keyboard),
-  const SingleActivator(LogicalKeyboardKey.keyV, control: true): const PasteTextIntent(SelectionChangedCause.keyboard),
-  const SingleActivator(LogicalKeyboardKey.insert, shift: true): const PasteTextIntent(SelectionChangedCause.keyboard),
-  const SingleActivator(LogicalKeyboardKey.keyA, control: true, shift: true): const SelectAllTextIntent(SelectionChangedCause.keyboard),
-  const SingleActivator(LogicalKeyboardKey.keyC, meta: true): CopySelectionTextIntent.copy,
-  const SingleActivator(LogicalKeyboardKey.keyV, meta: true): const PasteTextIntent(SelectionChangedCause.keyboard),
+  const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): const TerminalCopyIntent(),
+  const SingleActivator(LogicalKeyboardKey.insert, control: true): const TerminalCopyIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true): const TerminalPasteIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyV, control: true): const TerminalPasteIntent(),
+  const SingleActivator(LogicalKeyboardKey.insert, shift: true): const TerminalPasteIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyA, control: true, shift: true): const TerminalSelectAllIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyC, meta: true): const TerminalCopyIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyV, meta: true): const TerminalPasteIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyA, meta: true): const TerminalSelectAllIntent(),
 };
 
 class TerminalScreen extends ConsumerStatefulWidget {
@@ -302,9 +322,25 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
   /// Text the soft keyboard is still composing (CJK and similar input).
   String? _composing;
 
+  /// A finger is on the terminal, and whether it changed the selection (a
+  /// touch and hold selects a word, sliding selects more): when it lifts,
+  /// the Copy / Select all / Paste menu opens.
+  bool _fingerDown = false;
+  bool _fingerSelected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.viewController.addListener(_selectionChanged);
+  }
+
   @override
   void didUpdateWidget(covariant TerminalSessionView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.viewController.removeListener(_selectionChanged);
+      widget.session.viewController.addListener(_selectionChanged);
+    }
     if (widget.active && !oldWidget.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
@@ -314,6 +350,7 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
 
   @override
   void dispose() {
+    widget.session.viewController.removeListener(_selectionChanged);
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -321,31 +358,152 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
 
   TerminalSession get s => widget.session;
 
+  void _selectionChanged() {
+    if (_fingerDown && s.viewController.selection != null) _fingerSelected = true;
+  }
+
   Future<void> _copy() async {
     final text = s.selectedText();
     if (text == null) {
-      showSnack(context, 'Select text in the terminal first.');
+      showSnack(context, 'Select text in the terminal first: touch and hold, or drag with the mouse. Select all takes everything.');
       return;
     }
     await copyToClipboard(context, text);
     s.viewController.clearSelection();
+    _focus.requestFocus();
+  }
+
+  void _selectAll() {
+    s.selectAll();
+    _focus.requestFocus();
+  }
+
+  /// Moves the shell's cursor [n] characters (negative: to the left) with
+  /// arrow keys, the way a person would.
+  void _moveCursor(int n) {
+    final key = n < 0 ? TerminalKey.arrowLeft : TerminalKey.arrowRight;
+    for (var i = 0; i < n.abs(); i++) {
+      s.terminal.keyInput(key);
+    }
+  }
+
+  /// The Copy / Select all / Paste menu after a selection with a finger.
+  Future<void> _selectionMenu(Offset at) async {
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy - 56, at.dx, at.dy),
+      items: const [
+        PopupMenuItem(value: 'copy', child: Text('Copy')),
+        PopupMenuItem(value: 'all', child: Text('Select all')),
+        PopupMenuItem(value: 'paste', child: Text('Paste')),
+      ],
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'copy':
+        await _copy();
+      case 'all':
+        _selectAll();
+        // Everything is selected now: offer the copy at once.
+        if (mounted) await _selectionMenuAfterAll(at);
+      case 'paste':
+        await _paste();
+    }
+  }
+
+  Future<void> _selectionMenuAfterAll(Offset at) async {
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy - 56, at.dx, at.dy),
+      items: const [
+        PopupMenuItem(value: 'copy', child: Text('Copy all')),
+        PopupMenuItem(value: 'clear', child: Text('Clear selection')),
+      ],
+    );
+    if (!mounted) return;
+    if (choice == 'copy') await _copy();
+    if (choice == 'clear') s.viewController.clearSelection();
   }
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.isEmpty) return;
-    if (text.contains('\n') && text.trim().split('\n').length > 1 && mounted) {
+    final raw = data?.text;
+    if (raw == null || raw.isEmpty) return;
+    // Line breaks the way the Enter key sends them, as other terminals do
+    // (text copied on Windows has \r\n, which a shell took as two Enters).
+    final text = raw.replaceAll('\r\n', '\r').replaceAll('\n', '\r');
+    final lines = text.trim().split('\r').length;
+    if (lines > 1 && mounted) {
       final ok = await confirmAction(
         context,
         title: 'Paste multiple lines?',
-        message: 'The clipboard contains ${text.trim().split('\n').length} lines. Each line may be executed by the shell.',
+        message: 'The clipboard contains $lines lines. Each line may be executed by the shell.',
         confirmLabel: 'Paste',
       );
       if (!ok) return;
     }
     s.terminal.paste(text);
     _focus.requestFocus();
+  }
+
+  // ---- taps (xterm 4.0.0 never calls TerminalView.onTapUp, so taps are
+  // found here from the pointer events) ----
+
+  Offset? _downAt;
+  DateTime? _downTime;
+  int _downButtons = 0;
+
+  /// The cell under [global], or null before the terminal is laid out.
+  CellOffset? _cellAt(Offset global) {
+    try {
+      final r = _view.currentState?.renderTerminal;
+      if (r == null) return null;
+      return r.getCellOffset(r.globalToLocal(global));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _pointerDown(PointerDownEvent e) {
+    _downAt = e.position;
+    _downTime = DateTime.now();
+    _downButtons = e.buttons;
+    if (e.kind == PointerDeviceKind.touch) {
+      _fingerDown = true;
+      _fingerSelected = false;
+    }
+  }
+
+  void _pointerUp(PointerUpEvent e) {
+    final at = _downAt;
+    final t0 = _downTime;
+    final selected = _fingerSelected && s.viewController.selection != null;
+    final byFinger = e.kind == PointerDeviceKind.touch;
+    _downAt = null;
+    _downTime = null;
+    _fingerDown = false;
+    _fingerSelected = false;
+    if (selected) {
+      // Touch and hold (or a double tap) selected text.
+      unawaited(_selectionMenu(e.position));
+      return;
+    }
+    final tap = at != null &&
+        t0 != null &&
+        _downButtons == kPrimaryButton &&
+        (e.position - at).distance < kTouchSlop &&
+        DateTime.now().difference(t0) < kLongPressTimeout;
+    if (!tap) return;
+    // A finger on the command line puts the shell's cursor there.
+    if (byFinger) {
+      final cell = _cellAt(e.position);
+      if (cell != null) {
+        final n = cursorMoveForTap(s.terminal, cell);
+        if (n != 0) _moveCursor(n);
+      }
+    }
+    // The soft keyboard again (also after it was closed with Back).
+    _input.currentState?.requestKeyboard();
   }
 
   void _setFont(double v) {
@@ -440,8 +598,9 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              IconButton(tooltip: 'Copy (Ctrl+Shift+C)', iconSize: 18, icon: const Icon(Icons.copy), onPressed: _copy),
-              IconButton(tooltip: 'Paste (Ctrl+Shift+V)', iconSize: 18, icon: const Icon(Icons.paste), onPressed: _paste),
+              IconButton(tooltip: 'Select all (Ctrl+Shift+A)', iconSize: 18, icon: const Icon(Icons.select_all), onPressed: _selectAll),
+              IconButton(tooltip: 'Copy (Ctrl+C with text selected, or Ctrl+Shift+C)', iconSize: 18, icon: const Icon(Icons.copy), onPressed: _copy),
+              IconButton(tooltip: 'Paste (Ctrl+V)', iconSize: 18, icon: const Icon(Icons.paste), onPressed: _paste),
               IconButton(tooltip: 'Smaller text', iconSize: 18, icon: const Icon(Icons.text_decrease), onPressed: () => _setFont(_fontSize - 1)),
               IconButton(tooltip: 'Larger text', iconSize: 18, icon: const Icon(Icons.text_increase), onPressed: () => _setFont(_fontSize + 1)),
               if (s.state == TerminalSessionState.connected)
@@ -471,24 +630,60 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
             padding: const EdgeInsets.all(6),
             shortcuts: _terminalShortcuts,
             hardwareKeyboardOnly: true,
-            onKeyEvent: (node, event) =>
-                (_input.currentState?.isComposing ?? false) ? KeyEventResult.skipRemainingHandlers : KeyEventResult.ignored,
-            onTapUp: (_, _) => _input.currentState?.requestKeyboard(),
+            onKeyEvent: (node, event) {
+              if (_input.currentState?.isComposing ?? false) return KeyEventResult.skipRemainingHandlers;
+              // Ctrl+C copies when text is selected, else it stays the
+              // shell's interrupt (as in Windows Terminal).
+              final keys = HardwareKeyboard.instance;
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.keyC &&
+                  keys.isControlPressed &&
+                  !keys.isShiftPressed &&
+                  !keys.isAltPressed &&
+                  s.viewController.selection != null) {
+                unawaited(_copy());
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
             onSecondaryTapDown: (details, offset) async {
               final pos = details.globalPosition;
+              final selected = s.viewController.selection != null;
               final choice = await showMenu<String>(
                 context: context,
                 position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
-                items: const [
-                  PopupMenuItem(value: 'copy', child: Text('Copy')),
-                  PopupMenuItem(value: 'paste', child: Text('Paste')),
-                  PopupMenuItem(value: 'clear', child: Text('Clear selection')),
+                items: [
+                  PopupMenuItem(value: 'copy', enabled: selected, child: const Text('Copy')),
+                  const PopupMenuItem(value: 'paste', child: Text('Paste')),
+                  const PopupMenuItem(value: 'all', child: Text('Select all')),
+                  if (selected) const PopupMenuItem(value: 'clear', child: Text('Clear selection')),
                 ],
               );
               if (choice == 'copy') await _copy();
               if (choice == 'paste') await _paste();
+              if (choice == 'all') _selectAll();
               if (choice == 'clear') s.viewController.clearSelection();
             },
+        );
+        final terminalWithActions = Actions(
+          actions: {
+            TerminalCopyIntent: CallbackAction<TerminalCopyIntent>(onInvoke: (_) => _copy()),
+            TerminalPasteIntent: CallbackAction<TerminalPasteIntent>(onInvoke: (_) => _paste()),
+            TerminalSelectAllIntent: CallbackAction<TerminalSelectAllIntent>(onInvoke: (_) {
+              _selectAll();
+              return null;
+            }),
+          },
+          child: Listener(
+            onPointerDown: _pointerDown,
+            onPointerUp: _pointerUp,
+            onPointerCancel: (_) {
+              _downAt = null;
+              _fingerDown = false;
+              _fingerSelected = false;
+            },
+            child: terminalView,
+          ),
         );
         final view = Container(
           color: _homeOpsTerminalTheme.background,
@@ -505,7 +700,15 @@ class _TerminalSessionViewState extends ConsumerState<TerminalSessionView> {
                   onAction: _imeAction,
                   onComposing: (text) => setState(() => _composing = text),
                   caretRect: _caretRect,
-                  child: terminalView,
+                  onCursorMove: _moveCursor,
+                  cellWidth: () {
+                    try {
+                      return _view.currentState?.renderTerminal.cellSize.width ?? 0;
+                    } catch (_) {
+                      return 0; // not laid out yet
+                    }
+                  },
+                  child: terminalWithActions,
                 ),
               ),
               if (_composing != null)

@@ -437,6 +437,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       const SizedBox(height: 4),
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         SpeakerButton(music: music, color: dim, activeColor: theme.colorScheme.primary),
+        SleepTimerButton(music: music, color: dim, activeColor: theme.colorScheme.primary),
         IconButton(
           tooltip: _queue ? 'Hide Up Next' : 'Up Next',
           isSelected: _queue,
@@ -507,6 +508,129 @@ class _UpNext extends StatelessWidget {
               ),
       ),
     ]);
+  }
+}
+
+/// The sleep timer (1.8.0, owner: "sleep timer for music"; "if the timer
+/// ends let it wait till the currently playing song complete and turn
+/// off"): a time, or the end of this song; it shows what is left.
+class SleepTimerButton extends StatefulWidget {
+  const SleepTimerButton({super.key, required this.music, required this.color, required this.activeColor});
+  final MusicService music;
+  final Color color;
+  final Color activeColor;
+
+  /// The times offered, in minutes.
+  static const minutes = [15, 30, 45, 60, 90];
+
+  /// "23 min", "1 h 05 min" (rounded up to the minute).
+  static String leftText(Duration d) {
+    final m = (d.inSeconds / 60).ceil().clamp(1, 24 * 60);
+    if (m < 60) return '$m min';
+    return '${m ~/ 60} h ${(m % 60).toString().padLeft(2, '0')} min';
+  }
+
+  @override
+  State<SleepTimerButton> createState() => _SleepTimerButtonState();
+}
+
+class _SleepTimerButtonState extends State<SleepTimerButton> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    // The minutes left go down while the player is open.
+    _tick = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted && widget.music.sleep.value != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _choose(SleepTimer? now) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Sleep timer', style: Theme.of(c).textTheme.titleLarge),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                'When the time is up, the song that is playing still plays to its end, then the music stops.',
+                style: Theme.of(c).textTheme.bodyMedium?.copyWith(color: Theme.of(c).colorScheme.onSurfaceVariant),
+              ),
+            ),
+            for (final m in SleepTimerButton.minutes)
+              ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: Text(m < 60 ? '$m minutes' : (m == 60 ? '1 hour' : '1 hour 30 minutes')),
+                onTap: () => Navigator.of(c).pop('$m'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.music_note_outlined),
+              title: const Text('End of this song'),
+              onTap: () => Navigator.of(c).pop('song'),
+            ),
+            if (now != null)
+              ListTile(
+                leading: const Icon(Icons.timer_off_outlined),
+                title: const Text('Turn off the sleep timer'),
+                onTap: () => Navigator.of(c).pop('off'),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (choice == null) return;
+    final music = widget.music;
+    switch (choice) {
+      case 'off':
+        music.cancelSleepTimer();
+      case 'song':
+        music.sleepAfterThisSong();
+      default:
+        music.setSleepTimer(Duration(minutes: int.parse(choice)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<SleepTimer?>(
+      valueListenable: widget.music.sleep,
+      builder: (context, t, _) {
+        final on = t != null;
+        final c = on ? widget.activeColor : widget.color;
+        final label = t == null ? null : (t.afterSong ? 'After this song' : SleepTimerButton.leftText(t.left(DateTime.now())));
+        return Semantics(
+          button: true,
+          label: t == null
+              ? 'Sleep timer: off. Stops the music after a time.'
+              : (t.afterSong ? 'Sleep timer: the music stops after this song.' : 'Sleep timer: $label left, then the music stops after the song.'),
+          excludeSemantics: true,
+          child: on
+              ? TextButton.icon(
+                  onPressed: () => unawaited(_choose(t)),
+                  icon: Icon(Icons.bedtime, color: c),
+                  label: Text(label!, style: TextStyle(color: c)),
+                )
+              : IconButton(
+                  tooltip: 'Sleep timer',
+                  icon: Icon(Icons.bedtime_outlined, color: c),
+                  onPressed: () => unawaited(_choose(t)),
+                ),
+        );
+      },
+    );
   }
 }
 

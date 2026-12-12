@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -263,6 +264,185 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       session.dispose();
       services.dispose();
+    });
+
+    // 1.8.0 (owner): "terminal do not have select all, copy and paste were
+    // not working properly, there is no cursor, make it proper, i use it a
+    // lot".
+    group('select all, copy, paste and the cursor (1.8.0)', () {
+      late AppServices services;
+      late TerminalSession session;
+      late StringBuffer sent;
+      String? clipboard;
+
+      Future<void> pumpTerminal(WidgetTester tester) async {
+        services = AppServices.forTesting();
+        final server = services.newServer(name: 'lab', host: '127.0.0.1', username: 'u', authMethod: AuthMethod.password);
+        session = TerminalSession(id: 't1', server: server, connections: services.connections, activity: services.activity);
+        sent = StringBuffer();
+        session.terminal.onOutput = sent.write;
+        clipboard = null;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+          if (c.method == 'Clipboard.setData') clipboard = (c.arguments as Map)['text'] as String?;
+          if (c.method == 'Clipboard.getData') return clipboard == null ? null : {'text': clipboard};
+          if (c.method == 'Clipboard.hasStrings') return {'value': clipboard != null};
+          return null;
+        });
+        tester.view.physicalSize = const Size(900, 600);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpWidget(ProviderScope(
+          overrides: [servicesProvider.overrideWithValue(services)],
+          child: MaterialApp(home: Scaffold(body: TerminalSessionView(session: session))),
+        ));
+        await tester.pump();
+        await tester.pump();
+        // Output of the shell: a line with the spaces a terminal fills in,
+        // another line, the prompt with a typed command.
+        session.terminal.write('line one   \r\nline two\r\n\$ echo abc');
+        await tester.pump();
+      }
+
+      Future<void> done(WidgetTester tester) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+        session.dispose();
+        services.dispose();
+        tester.view.reset();
+      }
+
+      Future<void> keys(WidgetTester tester, List<LogicalKeyboardKey> held, LogicalKeyboardKey key) async {
+        for (final k in held) {
+          await tester.sendKeyDownEvent(k);
+        }
+        await tester.sendKeyEvent(key);
+        for (final k in held.reversed) {
+          await tester.sendKeyUpEvent(k);
+        }
+        await tester.pump();
+      }
+
+      /// The middle of the cell at [col] on the cursor's line, on screen.
+      Offset cell(WidgetTester tester, int col) {
+        final r = tester.state<TerminalViewState>(find.byType(TerminalView)).renderTerminal;
+        final size = r.cellSize;
+        final row = session.terminal.buffer.absoluteCursorY;
+        return r.localToGlobal(Offset((col + 0.5) * size.width, (row + 0.5) * size.height));
+      }
+
+      testWidgets('Select all takes the whole history; Ctrl+C copies it (no interrupt), then is the interrupt again', (tester) async {
+        await pumpTerminal(tester);
+        await keys(tester, [LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.shiftLeft], LogicalKeyboardKey.keyA);
+        expect(session.viewController.selection, isNotNull);
+        await keys(tester, [LogicalKeyboardKey.controlLeft], LogicalKeyboardKey.keyC);
+        await tester.pump();
+        expect(clipboard, 'line one\nline two\n\$ echo abc', reason: 'no padding spaces, no empty lines below the prompt');
+        expect(sent.toString(), isNot(contains('\x03')), reason: 'with text selected Ctrl+C copies');
+        expect(session.viewController.selection, isNull, reason: 'the selection ends with the copy');
+        await keys(tester, [LogicalKeyboardKey.controlLeft], LogicalKeyboardKey.keyC);
+        expect(sent.toString(), contains('\x03'), reason: 'without a selection Ctrl+C stops the program');
+        await done(tester);
+      });
+
+      testWidgets('the toolbar has Select all, Copy and Paste; Paste asks before many lines', (tester) async {
+        await pumpTerminal(tester);
+        await tester.tap(find.byTooltip('Select all (Ctrl+Shift+A)'));
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.copy));
+        await tester.pump();
+        expect(clipboard, 'line one\nline two\n\$ echo abc');
+
+        clipboard = 'uptime';
+        await tester.tap(find.byIcon(Icons.paste));
+        await tester.pump();
+        expect(sent.toString(), endsWith('uptime'));
+
+        clipboard = 'ls\nrm -r tmp';
+        await keys(tester, [LogicalKeyboardKey.controlLeft], LogicalKeyboardKey.keyV);
+        await tester.pumpAndSettle();
+        expect(find.text('Paste multiple lines?'), findsOneWidget, reason: 'Ctrl+V asks too (before 1.8.0 only the button did)');
+        await tester.tap(find.widgetWithText(FilledButton, 'Paste'));
+        await tester.pumpAndSettle();
+        expect(sent.toString(), contains('ls\rrm -r tmp'));
+        await done(tester);
+      });
+
+      testWidgets('right-click: Copy only with a selection, Paste, Select all', (tester) async {
+        await pumpTerminal(tester);
+        await tester.tapAt(cell(tester, 3), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(find.text('Select all'), findsOneWidget);
+        expect(find.text('Paste'), findsOneWidget);
+        expect(tester.widget<PopupMenuItem<String>>(find.widgetWithText(PopupMenuItem<String>, 'Copy')).enabled, isFalse);
+        await tester.tap(find.text('Select all'));
+        await tester.pumpAndSettle();
+        expect(session.selectedText(), 'line one\nline two\n\$ echo abc');
+        await done(tester);
+      });
+
+      testWidgets('a finger on the command line puts the cursor there (arrow keys), a mouse click does not', (tester) async {
+        await pumpTerminal(tester);
+        expect(session.terminal.buffer.cursorX, 10);
+        await tester.tapAt(cell(tester, 4), kind: PointerDeviceKind.mouse);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(sent.toString(), isEmpty);
+        await tester.tapAt(cell(tester, 4), kind: PointerDeviceKind.touch);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(sent.toString(), '\x1b[D' * 6, reason: 'from after "abc" to the "h" of echo');
+        // Past the end of the typed text: no further than the end.
+        sent.clear();
+        await tester.tapAt(cell(tester, 40), kind: PointerDeviceKind.touch);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(sent.toString(), isEmpty, reason: 'the cursor is at the end already (the shell did not echo the moves)');
+        await done(tester);
+      });
+
+      testWidgets('a tap brings the soft keyboard back after it was closed (Back on Android)', (tester) async {
+        await pumpTerminal(tester);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        // The keyboard is closed by the phone (the engine ends the connection).
+        tester.testTextInput.closeConnection();
+        await tester.pump();
+        tester.testTextInput.log.clear();
+        await tester.tapAt(cell(tester, 20), kind: PointerDeviceKind.touch);
+        await tester.pump();
+        expect(tester.testTextInput.log.map((c) => c.method), containsAll(['TextInput.setClient', 'TextInput.show']),
+            reason: 'xterm 4.0.0 never calls TerminalView.onTapUp, so before 1.8.0 a tap did not open the keyboard again');
+        await done(tester);
+      });
+
+      testWidgets('the iPhone space-bar trackpad moves the cursor one character per cell width', (tester) async {
+        await pumpTerminal(tester);
+        final input = tester.state<TerminalTextInputState>(find.byType(TerminalTextInput));
+        final w = tester.state<TerminalViewState>(find.byType(TerminalView)).renderTerminal.cellSize.width;
+        input.updateFloatingCursor(RawFloatingCursorPoint(state: FloatingCursorDragState.Start, offset: const Offset(50, 0)));
+        input.updateFloatingCursor(RawFloatingCursorPoint(state: FloatingCursorDragState.Update, offset: Offset(50 + w * 3.4, 2)));
+        expect(sent.toString(), '\x1b[C' * 3);
+        sent.clear();
+        input.updateFloatingCursor(RawFloatingCursorPoint(state: FloatingCursorDragState.Update, offset: Offset(50 - w * 1.2, 0)));
+        expect(sent.toString(), '\x1b[D' * 4);
+        input.updateFloatingCursor(RawFloatingCursorPoint(state: FloatingCursorDragState.End, offset: Offset.zero));
+        await done(tester);
+      });
+
+      testWidgets('touch and hold selects a word; lifting the finger offers Copy, Select all and Paste', (tester) async {
+        await pumpTerminal(tester);
+        await tester.longPressAt(cell(tester, 3));
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('Select all'), findsOneWidget);
+        expect(find.text('Paste'), findsOneWidget);
+        await tester.tap(find.text('Copy'));
+        await tester.pumpAndSettle();
+        expect(clipboard, 'echo');
+        await done(tester);
+      });
+    });
+
+    test('copied terminal text: no padding spaces at line ends, no empty lines at the end', () {
+      expect(tidyTerminalText('a  \nb\t \n\n  \n'), 'a\nb');
+      expect(tidyTerminalText('  indented'), '  indented');
+      expect(tidyTerminalText(''), '');
     });
 
     testWidgets('xterm 4.0.0 built-in IME path repeats keys that arrive before its reset (the original bug)', (tester) async {

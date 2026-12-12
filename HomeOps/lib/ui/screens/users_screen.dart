@@ -175,8 +175,125 @@ class WhoIsUsing extends ConsumerWidget {
 
 /// The admin's sign-in: user name and password. True when signed in.
 Future<bool> showAdminSignIn(BuildContext context, WidgetRef ref) async {
-  final ok = await showDialog<bool>(context: context, builder: (_) => const _AdminSignInDialog());
-  return ok ?? false;
+  final r = await showDialog<Object>(context: context, builder: (_) => const _AdminSignInDialog());
+  if (r == _forgot && context.mounted) return showForgotAdminPassword(context);
+  return r == true;
+}
+
+/// What the sign-in and the password dialogs return for "Forgot password?".
+const _forgot = 'forgot';
+
+/// Forgot the admin password (1.8.0): the sync passphrase shows that it is
+/// the owner, then a new password. True when it was set (the admin is then
+/// the user on this device).
+Future<bool> showForgotAdminPassword(BuildContext context) async =>
+    await showDialog<bool>(context: context, builder: (_) => const _ForgotPasswordDialog()) ?? false;
+
+class _ForgotPasswordDialog extends ConsumerStatefulWidget {
+  const _ForgotPasswordDialog();
+
+  @override
+  ConsumerState<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends ConsumerState<_ForgotPasswordDialog> {
+  final _passphrase = TextEditingController();
+  final _user = TextEditingController();
+  final _pass = TextEditingController();
+  final _again = TextEditingController();
+
+  /// Whether the passphrase can be checked here; null while finding out.
+  bool? _can;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _user.text = ref.read(usersProvider).login?.username ?? '';
+    unawaited(ref.read(servicesProvider).sync.canCheckPassphrase().then((v) {
+      if (mounted) setState(() => _can = v);
+    }));
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_passphrase, _user, _pass, _again]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_pass.text != _again.text) {
+      setState(() => _error = 'The two passwords are not the same.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final services = ref.read(servicesProvider);
+    final err = await services.users.resetAdmin(
+      passphrase: _passphrase.text,
+      username: _user.text,
+      password: _pass.text,
+      check: services.sync.checkPassphrase,
+    );
+    if (!mounted) return;
+    if (err == null) {
+      Navigator.of(context).pop(true);
+      showSnack(context, 'New password saved. Your other devices with sync and HomeOps Web get it too.');
+    } else {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final can = _can;
+    return AlertDialog(
+      title: const Text('Forgot the admin password'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (can == null)
+            const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+          else if (!can)
+            Text(UserService.forgotWithoutSync, style: Neon.muted(context, size: 13))
+          else ...[
+            Text('Your sync passphrase shows that it is you. Then choose a new password.', style: Neon.muted(context, size: 13)),
+            const SizedBox(height: 8),
+            TextField(controller: _passphrase, autofocus: true, obscureText: true, decoration: const InputDecoration(labelText: 'Sync passphrase')),
+            const SizedBox(height: 8),
+            TextField(controller: _user, decoration: const InputDecoration(labelText: 'User name (to sign in)')),
+            const SizedBox(height: 8),
+            TextField(controller: _pass, obscureText: true, decoration: const InputDecoration(labelText: 'New password (at least 6)')),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _again,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'New password again'),
+              onSubmitted: (_) => _busy ? null : _save(),
+            ),
+          ],
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(false), child: Text(can == true ? 'Cancel' : 'Close')),
+        if (can == true)
+          FilledButton(
+            onPressed: _busy ? null : _save,
+            child: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Set the new password'),
+          ),
+      ],
+    );
+  }
 }
 
 class _AdminSignInDialog extends ConsumerStatefulWidget {
@@ -228,6 +345,12 @@ class _AdminSignInDialogState extends ConsumerState<_AdminSignInDialog> {
           obscureText: true,
           decoration: const InputDecoration(labelText: 'Password'),
           onSubmitted: (_) => _busy ? null : _go(),
+        ),
+        // 1.8.0 (owner: "there is no way to recover if admin forgets his
+        // password").
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(_forgot), child: const Text('Forgot password?')),
         ),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
       ]),
@@ -405,7 +528,10 @@ class UsersScreen extends ConsumerWidget {
 }
 
 /// Sets up or changes the admin's name, user name and password.
-Future<void> showAdminSetup(BuildContext context, WidgetRef ref) => showDialog<void>(context: context, builder: (_) => const _AdminSetupDialog());
+Future<void> showAdminSetup(BuildContext context, WidgetRef ref) async {
+  final r = await showDialog<Object>(context: context, builder: (_) => const _AdminSetupDialog());
+  if (r == _forgot && context.mounted) await showForgotAdminPassword(context);
+}
 
 class _AdminSetupDialog extends ConsumerStatefulWidget {
   const _AdminSetupDialog();
@@ -466,6 +592,10 @@ class _AdminSetupDialogState extends ConsumerState<_AdminSetupDialog> {
           if (_s.enabled) ...[
             const SizedBox(height: 8),
             TextField(controller: _old, obscureText: true, decoration: const InputDecoration(labelText: 'Current password')),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(_forgot), child: const Text('Forgot it?')),
+            ),
           ],
           const SizedBox(height: 8),
           TextField(controller: _pass, obscureText: true, decoration: const InputDecoration(labelText: 'New password (at least 6)')),

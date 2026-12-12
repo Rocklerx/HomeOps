@@ -75,10 +75,16 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<!-- Music (1.6.0): songs keep playing in the background and with the
-	     screen locked. -->
+	     screen locked. 1.8.0: fetch = the background check of the messages
+	     (rain, calendar, tasks, home devices), when iOS lets it run. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>homeops.companion.check</string>
 	</array>
 	<!-- Music (1.6.0): the songs come from the owner's own music server,
 	     usually plain http at home or over Tailscale. Only media (the

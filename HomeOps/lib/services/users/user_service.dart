@@ -9,6 +9,7 @@ import '../../core/app_log.dart';
 import '../../data/companion_repository.dart';
 import '../../data/repositories.dart';
 import '../../data/users.dart';
+import '../sync/sync_service.dart' show PassphraseCheck;
 
 /// Who uses HomeOps on this device, right now (1.6.0).
 @immutable
@@ -117,6 +118,49 @@ class UserService {
     // The one who set it up is the admin on this device.
     _local.set(currentKey, AppUser.adminId);
     log.i('users', 'Admin sign-in ${s.enabled ? 'changed' : 'set up'}');
+    _bump();
+    return null;
+  }
+
+  /// Shown when the forgotten password cannot be reset on this device.
+  static const forgotWithoutSync = 'This device does not use sync, so HomeOps cannot check that it is you. '
+      'Reset the password on one of your devices that uses sync: the new one reaches every device with sync and HomeOps Web. '
+      'A device without sync keeps its own password; there only removing HomeOps\' data starts it again '
+      '(its servers, keys and settings are removed too).';
+
+  /// Forgot the admin password (1.8.0, owner: "currently there is no way to
+  /// recover if admin forgets his password, we have to fix it"). [check]
+  /// tells whether [passphrase] is the sync passphrase (SyncService
+  /// .checkPassphrase): only then the admin gets [username] and [password]
+  /// without the old password, and is the user on this device. The name
+  /// stays. The sign-in is a synced setting, so the other devices with sync
+  /// get it, and HomeOps Web through the device that connected it. Null
+  /// when it worked, else what to tell.
+  Future<String?> resetAdmin({
+    required String passphrase,
+    required String username,
+    required String password,
+    required Future<PassphraseCheck> Function(String passphrase) check,
+  }) async {
+    if (!read().enabled) return 'The admin has no password yet: set one up on the Users page.';
+    if (username.trim().length < 2) return 'Choose a user name (at least 2 letters).';
+    if (password.length < 6) return 'Choose a password of at least 6 characters.';
+    switch (await check(passphrase)) {
+      case PassphraseCheck.right:
+        break;
+      case PassphraseCheck.wrong:
+        log.w('users', 'Admin password reset refused: not the sync passphrase');
+        return 'That is not the sync passphrase.';
+      case PassphraseCheck.offline:
+        return 'HomeOps cannot reach Google Drive to check the passphrase, and this device has no copy to check it against yet. '
+            'Connect to the internet and try again.';
+      case PassphraseCheck.noSync:
+        return forgotWithoutSync;
+    }
+    final login = await _off(() => AdminLogin.create(username, password));
+    _shared.set(loginKey, jsonEncode(login.toJson()));
+    _local.set(currentKey, AppUser.adminId);
+    log.i('users', 'Admin password reset with the sync passphrase');
     _bump();
     return null;
   }

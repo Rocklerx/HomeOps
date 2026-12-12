@@ -157,12 +157,22 @@ class TerminalSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Text of the current selection, if any.
+  /// Text of the current selection, if any: without the spaces a terminal
+  /// keeps at the end of its lines and without empty lines at the end
+  /// (1.8.0: "Select all" takes the whole history and the empty screen
+  /// below the prompt).
   String? selectedText() {
     final sel = viewController.selection;
     if (sel == null) return null;
-    final text = terminal.buffer.getText(sel);
+    final text = tidyTerminalText(terminal.buffer.getText(sel));
     return text.isEmpty ? null : text;
+  }
+
+  /// Selects everything: the history and the screen (1.8.0; xterm's own
+  /// "select all" takes only the visible screen).
+  void selectAll() {
+    final b = terminal.buffer;
+    viewController.setSelection(b.createAnchor(0, 0), b.createAnchor(terminal.viewWidth, b.height - 1), mode: SelectionMode.line);
   }
 
   @override
@@ -248,4 +258,45 @@ class TerminalManager extends ChangeNotifier {
     _sessions.clear();
     super.dispose();
   }
+}
+
+/// Copied terminal text as people expect it: no spaces at the ends of the
+/// lines (a terminal fills its lines to the width) and no empty lines at
+/// the end.
+String tidyTerminalText(String text) {
+  final lines = [for (final l in text.split('\n')) l.trimRight()];
+  while (lines.isNotEmpty && lines.last.isEmpty) {
+    lines.removeLast();
+  }
+  return lines.join('\n');
+}
+
+/// 1.8.0 (owner: "there is no cursor"): a tap on the command line puts the
+/// shell's cursor there, by sending the arrow keys it takes. Only on the
+/// line of the cursor, with the shell itself showing (not a full-screen
+/// program such as vim or htop, not when the program reads the mouse
+/// itself), and no further than the typed text. Returns how many
+/// characters to move: negative is to the left, 0 for none.
+int cursorMoveForTap(Terminal terminal, CellOffset tap) {
+  if (terminal.isUsingAltBuffer || terminal.mouseMode != MouseMode.none) return 0;
+  final b = terminal.buffer;
+  if (tap.y != b.absoluteCursorY) return 0;
+  final line = b.lines[b.absoluteCursorY];
+  // The end of what is written on the line (the typed text ends there).
+  var end = 0;
+  for (var i = 0; i < line.length; i++) {
+    if (line.getCodePoint(i) != 0) end = i + 1;
+  }
+  final from = b.cursorX;
+  final to = tap.x.clamp(0, end > from ? end : from);
+  if (to == from) return 0;
+  // Characters, not cells: a wide character (CJK) takes two cells and one
+  // arrow key; its second cell is empty.
+  var n = 0;
+  final lo = to < from ? to : from;
+  final hi = to < from ? from : to;
+  for (var i = lo; i < hi; i++) {
+    if (line.getCodePoint(i) != 0) n++;
+  }
+  return to < from ? -n : n;
 }

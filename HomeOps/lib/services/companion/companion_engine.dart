@@ -47,6 +47,22 @@ class TaskItem {
   final DateTime? due;
 }
 
+/// 1.8.0: a device of the Home page, as Home Assistant reports it.
+@immutable
+class HomeDeviceHealth {
+  const HomeDeviceHealth({required this.entityId, required this.name, required this.available, this.since});
+  final String entityId;
+  final String name;
+
+  /// False when Home Assistant reports it "unavailable"; null when it has no
+  /// state yet.
+  final bool? available;
+
+  /// When Home Assistant last changed its state (when it went offline, for
+  /// an unavailable device).
+  final DateTime? since;
+}
+
 /// Reachability of a server for the offline rule.
 @immutable
 class ServerHealth {
@@ -109,6 +125,8 @@ class CompanionContext {
     this.servers = const [],
     this.backups = const [],
     this.drives = const [],
+    this.homeReachable = false,
+    this.homeDevices = const [],
   });
 
   final DateTime now;
@@ -132,6 +150,13 @@ class CompanionContext {
   final List<ServerHealth> servers;
   final List<BackupStatus> backups;
   final List<DriveStatus> drives;
+
+  /// 1.8.0: this device reaches Home Assistant now (only then is a device
+  /// it reports as unavailable news).
+  final bool homeReachable;
+
+  /// The devices of the Home page with what Home Assistant says of them.
+  final List<HomeDeviceHealth> homeDevices;
 
   /// Today's medicine day (1.6.0: it starts at 2:00 AM).
   String get today => MedicationRepository.doseDay(now);
@@ -398,6 +423,7 @@ abstract final class CompanionEngine {
         ];
       case RuleKind.rain:
       case RuleKind.serverOffline:
+      case RuleKind.homeDevice:
       case RuleKind.backup:
       case RuleKind.disk:
         return const [];
@@ -480,6 +506,8 @@ abstract final class CompanionEngine {
           _rain(r, c, existing, want, resolve);
         case RuleKind.serverOffline:
           _offline(r, c, existing, want, resolve);
+        case RuleKind.homeDevice:
+          _homeDevices(r, c, existing, want, resolve);
         case RuleKind.backup:
           for (final b in c.backups) {
             final key = 'backup:${b.jobId}:${(b.since ?? b.lastSuccess)?.millisecondsSinceEpoch ?? 0}';
@@ -595,5 +623,60 @@ abstract final class CompanionEngine {
       body: '$names · since ${_clock.format(since)}',
       action: {'servers': [for (final s in down) s.id], if (down.length == 1) 'server': down.single.id},
     ));
+  }
+
+  /// 1.8.0 (owner: "push notification for home assistant devices going
+  /// offline must be introduced"): one message per device and time offline,
+  /// once it has been unavailable for 'after' minutes (a short drop does
+  /// not ring). Resolved when it is back; with 'back' also "... is back
+  /// online". Devices in 'skip' are not watched.
+  static void _homeDevices(ReminderRule r, CompanionContext c, Map<String, AppMessage> existing, void Function(PlannedMessage) want, Map<String, String> resolve) {
+    // Home Assistant does not answer this device: whether the devices are
+    // there is unknown; open messages stay as they are.
+    if (!c.homeReachable) return;
+    final after = Duration(minutes: math.max(1, r.param('after', 5)));
+    final skip = {for (final x in (r.params['skip'] is List ? r.params['skip']! as List : const [])) '$x'};
+    final back = r.param('back', 0) == 1;
+    final byId = {for (final d in c.homeDevices) d.entityId: d};
+    for (final d in c.homeDevices) {
+      if (skip.contains(d.entityId) || d.available != false) continue;
+      final since = d.since ?? c.now;
+      if (c.now.difference(since) < after) continue;
+      final day = since.year == c.now.year && since.month == c.now.month && since.day == c.now.day ? '' : ' on ${DateFormat('d MMM').format(since)}';
+      want(PlannedMessage(
+        // The same on every device: Home Assistant's time of the change.
+        key: 'homedev:off:${d.entityId}:${since.millisecondsSinceEpoch ~/ 60000}',
+        rule: r,
+        dueAt: c.now,
+        until: c.now.add(const Duration(days: 7)),
+        title: '${d.name} is offline',
+        body: 'Home Assistant has not reached it since ${_clock.format(since)}$day.',
+        action: {'open': 'home', 'entity': d.entityId},
+      ));
+    }
+    for (final m in existing.values.where((m) => m.state.open && m.kind == RuleKind.homeDevice && m.id.startsWith('homedev:off:'))) {
+      // homedev:off:<entity id>:<minute> (entity ids have no colon).
+      final id = m.id.split(':').elementAtOrNull(2);
+      final d = id == null ? null : byId[id];
+      if (d == null) {
+        resolve[m.id] = 'No longer on the Home page';
+      } else if (skip.contains(d.entityId)) {
+        resolve[m.id] = 'No longer watched';
+      } else if (d.available == true) {
+        resolve[m.id] = 'Back online';
+        if (back) {
+          want(PlannedMessage(
+            key: 'homedev:back:${d.entityId}:${c.now.millisecondsSinceEpoch ~/ 60000}',
+            // News, not a reminder: never "important".
+            rule: r.copyWith(important: false),
+            dueAt: c.now,
+            until: c.now.add(const Duration(hours: 6)),
+            title: '${d.name} is back online',
+            body: 'Since ${_clock.format(d.since ?? c.now)}.',
+            action: {'open': 'home', 'entity': d.entityId},
+          ));
+        }
+      }
+    }
   }
 }

@@ -105,6 +105,7 @@ class MusicService {
     http.Client? httpClient,
     DateTime Function()? clock,
     this.onSecretChanged,
+    this.releaseAfterPause = const Duration(minutes: 15),
   })  : _shared = shared,
         _local = local,
         _secrets = secrets,
@@ -133,8 +134,19 @@ class MusicService {
   /// The password changed (sync passes it to the other devices).
   final VoidCallback? onSecretChanged;
 
+  /// How long a pause keeps the system player (its notification, the lock
+  /// screen controls). Android keeps the phone's processor awake while the
+  /// system player is held (audio_service holds a wake lock until it
+  /// stops), so a long pause lets it go; Play then continues where it was.
+  final Duration releaseAfterPause;
+
   /// (A song that was starting when HomeOps closed changes nothing any more.)
   final ValueNotifier<MusicPlayerState> player = _Quiet(const MusicPlayerState());
+
+  /// 1.8.0 sleep timer (owner: "sleep timer for music"; "if the timer ends
+  /// let it wait till the currently playing song complete and turn off").
+  /// Null when it is off.
+  final ValueNotifier<SleepTimer?> sleep = _Quiet(null);
 
   /// Whether a song is in the player (changes far less often than [player]:
   /// the shell shows the mini player by it).
@@ -311,12 +323,15 @@ class MusicService {
     if (!s.hasSong) return;
     if (_loaded) await _out.pause();
     player.value = player.value.copyWith(playing: false);
+    _sleepEnd?.cancel();
+    _armRelease();
     _saveSoon();
   }
 
   Future<void> resume() async {
     final s = player.value;
     if (!s.hasSong) return;
+    _releaseTimer?.cancel();
     if (!_loaded || s.error != null) {
       // After a restart of HomeOps, a stop or a song that failed.
       await _load(at: s.position);
@@ -329,6 +344,7 @@ class MusicService {
     }
     await _out.resume();
     player.value = player.value.copyWith(playing: true, clearError: true);
+    _armSongEnd();
   }
 
   Future<void> next() async {
@@ -374,6 +390,7 @@ class MusicService {
     _atEnd = false;
     await _out.seek(t);
     player.value = player.value.copyWith(position: t);
+    _armSongEnd();
   }
 
   void setShuffle(bool on) {
@@ -466,8 +483,10 @@ class MusicService {
     _saveSoon();
   }
 
-  /// Stops and keeps the queue.
+  /// Stops and keeps the queue (also ends the sleep timer: nothing plays).
   Future<void> stop() async {
+    _releaseTimer?.cancel();
+    cancelSleepTimer();
     if (_audio != null) await _out.stop();
     _loaded = false;
     _atEnd = false;
@@ -539,6 +558,7 @@ class MusicService {
       return;
     }
     _atEnd = false;
+    _releaseTimer?.cancel();
     player.value = s.copyWith(loading: play, playing: play, position: at, clearDuration: true, clearError: true);
     await _out.setVolume(s.volume);
     await _out.setLoop(_loopOf(s.repeat));
@@ -546,7 +566,12 @@ class MusicService {
     if (_disposed) return;
     _loaded = true;
     if (player.value.error == null) player.value = player.value.copyWith(loading: false);
-    if (play) _began(song);
+    if (play) {
+      _began(song);
+      _armSongEnd();
+    } else {
+      _armRelease();
+    }
     _saveSoon();
   }
 
@@ -559,10 +584,14 @@ class MusicService {
       return;
     }
     _atEnd = false;
+    _releaseTimer?.cancel();
     player.value = s.copyWith(index: i, playing: true, position: Duration.zero, clearDuration: true, clearError: true);
     await _out.jump(i);
     final song = player.value.current;
     if (song != null) _began(song);
+    // With the sleep timer waiting, the song chosen now is the one that
+    // plays to its end.
+    _armSongEnd();
     _saveSoon();
   }
 
@@ -593,6 +622,9 @@ class MusicService {
     player.value = s.copyWith(index: i, position: Duration.zero, clearDuration: true, loading: false, clearError: true);
     _began(s.queue[i]);
     _saveSoon();
+    // The sleep timer was waiting for the song that just ended (the player
+    // went on before HomeOps stopped it): stop at the start of this one.
+    if (sleep.value?.afterSong ?? false) unawaited(_sleepStop(nextAlreadyStarted: true));
   }
 
   /// The last song of the queue ended.
@@ -600,7 +632,10 @@ class MusicService {
     if (_disposed) return;
     _ended();
     _atEnd = true;
+    // The music stopped by itself: nothing left for the sleep timer.
+    cancelSleepTimer();
     player.value = player.value.copyWith(playing: false, loading: false, position: Duration.zero);
+    _armRelease();
     _saveSoon();
   }
 
@@ -611,7 +646,126 @@ class MusicService {
     if (_disposed || !_loaded || !s.hasSong || p == s.playing) return;
     if (p && _atEnd) return;
     player.value = s.copyWith(playing: p);
+    if (p) {
+      _releaseTimer?.cancel();
+      _armSongEnd();
+    } else {
+      _sleepEnd?.cancel();
+      _armRelease();
+    }
     _saveSoon();
+  }
+
+  // ---- after a long pause (1.8.0) ---------------------------------------------
+
+  Timer? _releaseTimer;
+
+  /// Lets the system player go after [releaseAfterPause] without playing.
+  void _armRelease() {
+    _releaseTimer?.cancel();
+    if (!_loaded || _disposed) return;
+    _releaseTimer = Timer(releaseAfterPause, () {
+      _releaseTimer = null;
+      if (_disposed || player.value.playing || !_loaded) return;
+      log.i('music', 'Paused for ${releaseAfterPause.inMinutes} min: the system player is let go');
+      unawaited(stop());
+    });
+  }
+
+  // ---- sleep timer (1.8.0) -----------------------------------------------------
+
+  Timer? _sleepClock;
+  Timer? _sleepEnd;
+
+  /// The music stops when [after] has passed and the song playing then has
+  /// ended (owner: "if the timer ends let it wait till the currently
+  /// playing song complete and turn off").
+  void setSleepTimer(Duration after) {
+    _cancelSleepTimers();
+    sleep.value = SleepTimer(endsAt: _clock().add(after));
+    _sleepClock = Timer(after, _sleepTimeUp);
+    log.i('music', 'Sleep timer: ${after.inMinutes} min');
+  }
+
+  /// The music stops when the song playing now has ended.
+  void sleepAfterThisSong() {
+    _cancelSleepTimers();
+    sleep.value = const SleepTimer(afterSong: true);
+    _armSongEnd();
+    log.i('music', 'Sleep timer: after this song');
+  }
+
+  void cancelSleepTimer() {
+    if (sleep.value == null) return;
+    _cancelSleepTimers();
+    sleep.value = null;
+  }
+
+  void _cancelSleepTimers() {
+    _sleepClock?.cancel();
+    _sleepEnd?.cancel();
+    _sleepClock = null;
+    _sleepEnd = null;
+  }
+
+  /// The time is up: the song that plays now still plays to its end.
+  void _sleepTimeUp() {
+    _sleepClock = null;
+    final t = sleep.value;
+    if (_disposed || t == null) return;
+    final s = player.value;
+    if (!s.playing || !s.hasSong) {
+      // Nothing plays: nothing to stop.
+      cancelSleepTimer();
+      return;
+    }
+    sleep.value = SleepTimer(endsAt: t.endsAt, afterSong: true);
+    _armSongEnd();
+    log.i('music', 'Sleep timer: the time is up, the music stops after this song');
+  }
+
+  /// Stopped this much before the end of the song: the last moment of a
+  /// song is quiet, and stopping exactly at its end would let the player
+  /// begin the next one.
+  static const songEndMargin = Duration(milliseconds: 250);
+
+  /// While the sleep timer waits for the song: a timer to just before its
+  /// end (again after every seek, pause, play and new song).
+  void _armSongEnd() {
+    _sleepEnd?.cancel();
+    _sleepEnd = null;
+    final s = player.value;
+    if (_disposed || !(sleep.value?.afterSong ?? false) || !s.playing || !s.hasSong) return;
+    final len = s.length;
+    // An unknown length: the start of the next song stops it (_advanced).
+    if (len <= Duration.zero) return;
+    final left = len - s.position - songEndMargin;
+    _sleepEnd = Timer(left < Duration.zero ? Duration.zero : left, () => unawaited(_sleepStop()));
+  }
+
+  /// The song ended (or is about to): the music stops and lets the system
+  /// player go; Play later starts the next song.
+  Future<void> _sleepStop({bool nextAlreadyStarted = false}) async {
+    if (_disposed || !(sleep.value?.afterSong ?? false)) return;
+    _cancelSleepTimers();
+    sleep.value = null;
+    final s = player.value;
+    if (!s.hasSong) return;
+    var index = s.index;
+    if (!nextAlreadyStarted) {
+      _ended();
+      if (s.repeat != MusicRepeat.one) {
+        if (s.index + 1 < s.queue.length) {
+          index = s.index + 1;
+        } else if (s.repeat == MusicRepeat.all) {
+          index = 0;
+        }
+      }
+    }
+    await stop();
+    player.value = player.value.copyWith(index: index, position: Duration.zero, clearDuration: index != s.index);
+    _saveSoon();
+    log.i('music', 'Sleep timer: the music stopped after the song');
   }
 
   /// A button of the lock screen, the notification, Control Center, a
@@ -645,6 +799,8 @@ class MusicService {
     if ((p - s.position).abs() < const Duration(milliseconds: 240) && s.playing && !s.loading) return;
     player.value = s.copyWith(position: p, loading: false);
     _maybePlayed(p);
+    // The sleep timer's stop follows the real position of the song.
+    if (sleep.value?.afterSong ?? false) _armSongEnd();
   }
 
   void _maybePlayed(Duration p) {
@@ -731,6 +887,8 @@ class MusicService {
   void dispose() {
     _disposed = true;
     _saveTimer?.cancel();
+    _releaseTimer?.cancel();
+    _cancelSleepTimers();
     if (player.value.queue.isNotEmpty) _save();
     for (final s in _subs) {
       unawaited(s.cancel());
@@ -740,6 +898,27 @@ class MusicService {
     player.dispose();
     hasSong.dispose();
     status.dispose();
+    sleep.dispose();
+  }
+}
+
+/// The music sleep timer (1.8.0).
+@immutable
+class SleepTimer {
+  const SleepTimer({this.endsAt, this.afterSong = false});
+
+  /// When the chosen time is up (null for "after this song").
+  final DateTime? endsAt;
+
+  /// The time is up, or "after this song" was chosen: the music stops when
+  /// the song that plays now has ended.
+  final bool afterSong;
+
+  /// What is left of the chosen time (zero once it is up).
+  Duration left(DateTime now) {
+    final e = endsAt;
+    if (afterSong || e == null || !e.isAfter(now)) return Duration.zero;
+    return e.difference(now);
   }
 }
 
