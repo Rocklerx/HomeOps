@@ -500,6 +500,124 @@ The owner's list of 5 December (8 items), committed in two parts (items
   programmes; the owner's iPhone confirmed the signature lacks it. The
   message now says so; a Shortcuts automation is offered as a free way.
 
+## 7g. Version 1.8.0 (12-13 December 2026)
+
+The owner's list of 6 December (9 items), plan approved on 12 December with
+two rules of his own: the sleep timer lets the playing song finish, and
+CarPlay is skipped for now. Defaults taken where he did not choose: iPhone
+alerts come from HomeOps itself; the iPhone keeps Sideloadly (the app shows
+and downloads the new version, it cannot install it).
+
+- **Terminal (9).** `TerminalTextInput` and the terminal page: our own
+  copy / paste / select-all intents (toolbar, Ctrl+Shift+C/V/A, Ctrl+V);
+  Ctrl+C copies when text is selected, otherwise it is the interrupt; a
+  visible cursor; pasted `\r\n` and `\n` become `\r` (what Enter sends),
+  more than one line asks first; copied text loses padding spaces. xterm
+  4.0.0 never calls `TerminalView.onTapUp`, so taps are found from the
+  pointer events: a finger on the command line moves the shell's cursor
+  with arrow keys (`cursorMoveForTap`, not in full-screen programs), and a
+  tap brings the soft keyboard back. Touch and hold or a double tap opens
+  Copy / Select all / Paste. The iPhone's space-bar trackpad sends arrow
+  keys.
+- **Found on the emulator (double tap).** A quick double tap (second tap
+  shorter than the 100 ms press timeout) selected the word but showed no
+  menu: xterm's tap recognizer reports the second tap when the finger
+  lifts, during the gesture arena's sweep, after this page's `Listener` had
+  already handled the pointer-up as "nothing selected". The pointer-up now
+  decides in a microtask, after the terminal's own gestures; a widget test
+  fails on the old code.
+- **Testing touch on Android 11.** `adb shell input` creates events with no
+  tool type, which Flutter reports as `PointerDeviceKind.unknown`; xterm's
+  long-press recognizer accepts touch only, so touch and hold cannot be
+  tried that way. Real finger events are written to the emulator's touch
+  screen (`/dev/input/event2`, virtio multi-touch, 0..32767) with
+  `sendevent` after `adb root` (the shell user may not write there). One
+  `sendevent` process takes about 66 ms, too slow for the 300 ms double-tap
+  window, so each tap of a double tap is one prepared buffer of
+  `input_event`s written in one go (`emu_touch.ps1`).
+- **Sleep timer (5).** 15, 30, 45 minutes, 1 hour, 1 hour 30 minutes or the
+  end of this song. When the time is up the playing song finishes (the
+  player stops 250 ms before its end); no fade, as the owner's rule asks.
+- **Home Assistant devices offline (7).** A default rule ("A home device is
+  offline", after 5 minutes; defaults version 3 adds it on devices that
+  have the older defaults), checked by the companion like the server rule.
+- **Notifications (4).** Android: new channels `reminders_sound` and
+  `messages_sound` with the phone's notification sound (the old silent
+  channels are deleted; a channel's sound cannot be changed after it is
+  made), a test button and a link to the phone's settings for HomeOps.
+  iPhone: local notifications, and a background task
+  (`homeops.companion.check`, BGTaskScheduler, at the earliest every 20
+  minutes; iOS decides when) that runs the same checks; Android checks
+  every 15 minutes. Which phone was silent is still to be answered.
+- **Settings search (2).** An index of every setting (`settingsIndex`,
+  title, words, tab, anchor or page); a result switches the tab and scrolls
+  only that tab's page to the setting with
+  `RenderAbstractViewport.getOffsetToReveal`, then outlines it. Rejected:
+  `Scrollable.ensureVisible`, which also nudged the tabs' `PageView`
+  sideways.
+- **Forgot password (3).** "Forgot password?" asks for the sync
+  passphrase, checked against the description file on Google Drive
+  (`SyncMeta.unlock`; a passphrase changed on another device counts), or
+  offline against a copy kept on the device in secure storage (`sync.meta`,
+  never synced); only then the new admin password is set. Without the sync
+  the app explains what can be done; the website shows a hint only.
+  Rejected: recovery codes, an e-mail reset (no server of ours), a reset
+  without proof.
+- **Music downloads (6).** In the app's data folder (`<data>/music`, file
+  names are the md5 of the song id, `index.json`), so the phone counts them
+  as data, not app size; Original (Subsonic `download`) or Smaller
+  (`stream`, mp3, 192 kbit/s). iPhone: the folder is left out of backups
+  over the channel `homeops/files` (`isExcludedFromBackup`); Android already
+  keeps all app data out of backups. Signing out of the music server
+  removes the downloads of that device; the clean-up only touches a folder
+  whose index says it is HomeOps'. Rejected: just_audio's cache sources
+  (the system may clear a cache) and public storage (other apps could read
+  the files).
+- **Updates (1).** `UpdateService`: GitHub `releases/latest`; files only
+  from https://github.com; a file is kept only when its SHA-256 is in the
+  release's `SHA256SUMS.txt` and that list carries an Ed25519 signature of
+  the HomeOps release key (`ReleaseKeys`, pinenacl); otherwise it is
+  deleted. Android: FileProvider and the system installer (the user
+  confirms; Android refuses an APK signed differently). Windows: a hidden
+  PowerShell waits for HomeOps' process to end, then runs the Setup with
+  `/SILENT /SUPPRESSMSGBOXES /NORESTART /update=1`, and the Setup opens
+  HomeOps again. iPhone: the release page. Tests never reach GitHub
+  (`AppServices.forTesting` answers 503). `make_release.ps1` signs the list
+  and fails without the key. Rejected: checksums without a signature
+  (whoever could change a release file could change the list too) and an
+  Android install without the system installer's confirmation.
+- **HomeOps Web update (1).** From the app over SSH: the core and the site
+  of the same signed release; on the server the new core starts with an
+  empty site, an anonymous visit must get the gate's own refusal (401 with
+  `WWW-Authenticate: Session realm="HomeOps Web"`, `/` a redirect to
+  `/login`, `/login` 200), only then the site goes in and the visit is
+  repeated; otherwise `docker stop homeops-web`, and the app says STOP. A
+  lab test runs the script with the real core and with a core that lets
+  everyone in (stopped before the site goes in).
+- **Found by the release run (Windows).** Three download tests failed with
+  errno 32 ("file in use") when the temporary folder was on the other
+  drive: deleting or renaming a just-written file can meet a scanner's
+  lock. Deletes and renames now try again for up to 3 seconds (music
+  downloads and updates).
+- **Found before publishing (build paths).** A scan of every file inside
+  the release files for the private values of the commit check found the
+  Windows user name in the Android and Windows Dart code (the file URI of
+  `.dart_tool/flutter_build/dart_plugin_registrant.dart`) and in two
+  Windows plugin DLLs (`__FILE__` of their sources through
+  `.plugin_symlinks`, of the C++/WinRT headers and of the WIL NuGet
+  package in the build folder). 1.7.0 and earlier have the same. A first
+  try through `subst B:` failed: Gradle (and Flutter's Windows step)
+  resolve the drive back to the real path, so the APK kept the name and
+  the Windows build missed `flutter_windows.dll.lib`; a copy on the USB
+  drive D: failed too (Windows does not start programs from it: Gradle's
+  `gradlew.bat`, the plugin's `nuget.exe`). The release's Windows and
+  Android packages are now built from a copy of the project in `C:\hb`
+  (access for this account only, removed after the build), with
+  `CL=/DWINRT_NO_SOURCE_LOCATION` for C++/WinRT's header paths and
+  `nuget.exe` from the toolchain, and the scan runs before every release. The Google sign-in client
+  (id and secret of the installed-app client for the Drive sync) is
+  compiled into the apps on purpose, as since 1.5.
+
 ## 8. Builds
 
 - Windows: release build with the portable toolchain, packaged as a per-user

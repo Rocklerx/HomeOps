@@ -1,6 +1,6 @@
 # HomeOps 1.8.0 (build 13)
 
-Released 12 December 2026. Install it over any earlier version (1.0.x to
+Released 13 December 2026. Install it over any earlier version (1.0.x to
 1.7.0); your servers, history, stored credentials, medicines, smart-home
 devices, scenes, users and sync settings are kept. 1.8.0 is your list of 6
 December (CarPlay left for later, as agreed). The one-time steps are in
@@ -11,7 +11,8 @@ December (CarPlay left for later, as agreed). The one-time steps are in
 ### Terminal: select all, copy, paste and the cursor
 
 - **Select all** takes the whole history (it took only the screen), and is
-  in the toolbar, the right-click menu and the menu after touch and hold.
+  in the toolbar, the right-click menu and the menu after touch and hold or
+  a double tap.
 - **Copy** and **Paste** are HomeOps' own now: copied text has no padding
   spaces at the line ends; pasting several lines asks first, and line
   breaks arrive as Enter (Windows line breaks gave two Enters).
@@ -50,7 +51,8 @@ December (CarPlay left for later, as agreed). The one-time steps are in
   asks to allow HomeOps to install apps). Windows: download, HomeOps closes,
   the update installs by itself and HomeOps opens again. iPhone: the release
   page (Sideloadly installs it). HomeOps Web: updated on its server from the
-  device that connected it.
+  device that connected it; the new website must refuse visitors who are
+  not signed in before its pages go in, otherwise it is stopped.
 - Only files of the release's checksum list signed with the HomeOps release
   key are installed; anything else is deleted (`SHA256SUMS.txt.sig`).
 

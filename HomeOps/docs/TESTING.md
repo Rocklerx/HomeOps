@@ -2,10 +2,66 @@
 
 ## Latest result
 
-Run on 6 December 2026 (night) on the development PC (Windows 11, Flutter
-3.50.1), `flutter test --concurrency=1`, version 1.7.0 (commit ba98159,
-the two test clean-ups after it and the `keep.xml` fix for the music
-notification's buttons with its test):
+Run on the night of 12 to 13 December 2026 on the development PC (Windows
+11, Flutter 3.50.1), `flutter test --concurrency=1`, version 1.8.0 (commit
+da4f5ff), in the release run:
+
+**490 tests: 482 passed, 0 failed, 8 skipped.** The unit, widget and
+HomeOps Web core tests (431 passed, 8 skipped, 00:27-00:30, with the lab
+running for the tests that need it) and the lab tests (51 passed,
+00:30-00:32) ran separately; the eight skipped ones are the Liquid Glass
+pixel tests, and with `flutter test --enable-impeller
+test/ui/glass_refraction_test.dart` all eight passed. The logs are in
+[`test-reports/2026-12-12-unit-widget-tests-1.8.0.log`](test-reports/2026-12-12-unit-widget-tests-1.8.0.log),
+[`test-reports/2026-12-12-lab-tests-1.8.0.log`](test-reports/2026-12-12-lab-tests-1.8.0.log)
+and
+[`test-reports/2026-12-12-impeller-glass-1.8.0.log`](test-reports/2026-12-12-impeller-glass-1.8.0.log)
+(on the development PC; test reports are not in the public repository).
+
+New in 1.8.0 (the owner's list of 6 December):
+
+| Suite | File | Tests | Needs the lab |
+|---|---|---|---|
+| Terminal: Select all takes the whole history and Ctrl+C copies it (no interrupt), then is the interrupt again; the toolbar's Select all, Copy and Paste, and Paste (also Ctrl+V) asks before many lines; right-click with Copy only for a selection; a finger on the command line moves the cursor with arrow keys, a mouse click does not; a tap brings the soft keyboard back; the iPhone's space-bar trackpad moves one character per cell; touch and hold, and a quick double tap (found on the emulator), offer Copy, Select all and Paste; copied text without padding | `test/ui/terminal_input_test.dart` | 9 new | no |
+| Sleep timer: at the end of the time the song plays to its end, then the music stops (Play starts the next one); "after this song" also when the player went on by itself; the time running out while paused; a seek moves the stop. A long pause lets the system player go (Android keeps the phone awake while it is held), Play goes on where it was | `test/services/music_test.dart` | 4 new | no |
+| Home Assistant device offline: after 5 minutes one message per device, the same on every device, resolved when it is back; the rule is added for someone with the 1.6 / 1.7 defaults, his own rules unchanged; the background check (Android, iPhone) reads Home Assistant's devices | `test/services/companion_test.dart` | 3 new | no |
+| Settings search: every word must start a word of the setting, title words count most; pages outside Settings and what the user may not open; every entry leads to a tab and a part, or a page; type, tap a result, its tab opens with the part at the top | `test/ui/settings_search_test.dart` | 4 | no |
+| Forgot password: the passphrase checked with Google Drive (a stand-in) and offline with the copy kept on the device; one changed on another device counts; a new admin password only after the passphrase; without sync nothing to check. On screen: the dialog on the admin sign-in, and the explanation without sync | `test/services/admin_reset_test.dart`, `test/ui/users_ui_test.dart` | 4 + 2 new | no |
+| Music downloads (stand-in Navidrome): a song saved in HomeOps' data folder plays from the file; the smaller copy is an MP3 the server makes; a refused download leaves nothing behind; downloads come back after a restart, half-saved and unknown files are removed; signing out removes them. On screen: an album with one tap, the Downloaded page plays from the files, Remove all | `test/services/music_downloads_test.dart`, `test/ui/music_ui_test.dart` | 5 + 1 new | no |
+| Updates: versions compare by their numbers; the checksum list as `sha256sum` writes it; a signature counts only for the same bytes and the trusted key; a newer release is found, downloaded with progress, checked against the signed list and kept for the installer; up to date, GitHub asking to wait, no network; a file that is not the signed one is removed; a list not signed with the key is refused before any download; files from anywhere but https://github.com are not used; the check of the day; clean-up at the start; the Windows Setup runs silently after HomeOps has closed and opens it again; HomeOps Web: the gate's own refusal before and after the new site | `test/services/update_test.dart` | 12 | no |
+| HomeOps Web update script in the lab, with the real core: the gate refuses anonymous visitors with an empty site, then the new site goes in; with a core that lets everyone in: stopped before the new site goes in | `test/integration/web_update_lab_test.dart` | 2 | yes |
+
+What the 1.8.0 runs found (all fixed before the release build):
+
+- three music download tests failed in the first release run with "file
+  in use" (errno 32) when the temporary folder was on the other drive:
+  Windows (a virus scanner) can hold a just-written file for a moment.
+  Deletes and renames of downloads and updates now try again for up to 3
+  seconds;
+- on the emulator with real finger touches (below): a quick double tap
+  selected the word but showed no menu. The terminal's tap recognizer
+  reports such a tap only when the finger lifts, after the page had
+  already decided; the page now decides after the terminal's own gestures.
+  The new widget test fails on the old code;
+- reading the website update against the security rules before the
+  release: it put the new core and the new site in together and only then
+  asked the website as an anonymous visitor, and it accepted any 401 and
+  left the website running when the check failed. It now starts the new
+  core with an empty site, needs the sign-in gate's own refusal (401 with
+  `WWW-Authenticate: Session realm="HomeOps Web"`) before the site goes
+  in, and stops the website when an answer is not the gate's (lab test);
+- a scan of the release files' contents (every file inside the APK, the
+  IPAs, the portable zip and the website tarball, and the website core)
+  for the private values the commit check looks for: the Windows user name
+  was inside the Android and Windows Dart code and two Windows plugin
+  DLLs, as part of build paths the compilers keep (also in 1.7.0 and
+  earlier). The release packages are now built from a copy of the project
+  outside the user folder, and the scan runs before publishing. The Google sign-in
+  client of the Drive sync is in the apps by design (an installed-app
+  client, since 1.5).
+
+Earlier, 1.7.0 (6 December, commit ba98159 with two test clean-ups and the
+`keep.xml` fix):
 
 **444 tests: 436 passed, 0 failed, 8 skipped.** The unit, widget and
 HomeOps Web core tests (387 passed, 8 skipped, 03:03-03:06, with the lab
@@ -23,7 +79,7 @@ tests', and the run above passed. The logs are in
 and
 [`test-reports/2026-12-06-impeller-glass-1.7.0.log`](test-reports/2026-12-06-impeller-glass-1.7.0.log)
 (on the development PC; test reports are not in the public repository).
-Earlier: 1.6.0: 415 of 423 with 8 skipped, 1.5.1: 351 of 358 with 7 skipped, 1.5.0: 343 of 350 with 7
+Before: 1.6.0: 415 of 423 with 8 skipped, 1.5.1: 351 of 358 with 7 skipped, 1.5.0: 343 of 350 with 7
 skipped, 1.4.0: 311 of 316 with 5 skipped, 1.3.1: 295 of 297 with 2
 skipped, 1.3.0: 290 of 291 with 1 skipped, 1.2.1: 211 of 211, 1.2.0: 205
 of 205, 1.1.0: 173 of 173, 1.0.1: 137 of 137, 1.0.0: 125 of 125 passed.
@@ -300,6 +356,46 @@ toolchain `logs` folder). The emulator reaches the test lab as `10.0.2.2:2222`.
 
 1.0.1 was also run on an Android 9 emulator (the base of Fire OS 7 on the
 Fire HD 10 Plus): install, start and the same screens, no crash.
+
+### 1.8.0 on the Android 11 emulator
+
+1.8.0 (x86_64 builds of the release code, versionName 1.8.0, versionCode
+13) on fresh emulators, 12 December: chain_180 (21:07-21:43: S2, S19, the
+new `emu_s23_terminal.ps1` and `emu_s24_v180.ps1`), probes chain_180e and
+chain_180f (`emu_s25_probe.ps1`, `emu_s26_touch.ps1`), and with real finger
+touches chain_180g / chain_180h (`emu_s28_fingers.ps1`, the last one with
+the double-tap fix, 23:42-23:45).
+
+**Finger touches.** `adb shell input` cannot test touch and hold on Android
+11: its events carry no tool type, Flutter reports them as an unknown
+device, and the terminal's long press (xterm's recognizer) takes touch
+only. So the scripts write real touch-screen events to the emulator's
+virtio multi-touch device (`/dev/input/event2`, 0..32767 for 1080 x 2400)
+with `sendevent`, after `adb root` (the shell user gets "Permission
+denied"); Android's pointer-location overlay showed such a touch at
+90.5, 507.5 with pressure 0.50, as sent. One `sendevent` process takes
+about 66 ms, too slow for the 300 ms double-tap window, so each tap of a
+double tap is one prepared buffer of `input_event`s written in one go
+(`emu_touch.ps1`). What the terminal did is checked on the lab itself:
+the commands typed and pasted there create files whose names must come out
+exactly.
+
+| Check | Result |
+|---|---|
+| Terminal (item 9) | S28: touch and hold on the word HOLDWORD highlighted it while held, and on lifting the finger the menu offered Copy, Select all and Paste; Copy, then `touch /tmp/s28-` typed and the toolbar's Paste: the lab got `/tmp/s28-HOLDWORD`. A double tap on the word: no menu with the old code (found, fixed), with the fix the menu, and Copy and Paste gave `/tmp/s28-dHOLDWORD`. `touch /tmp/s28-abcdef` typed, a finger tap on its "c", then X typed: the lab got `/tmp/s28-abXcdef` (the cursor moved there). A finger tap with the keyboard closed opened it again. S23: the toolbar's Select all, Copy and Paste and the question before pasting several lines |
+| Settings search (item 2) | S26: the search box above the tabs; "timeout" listed "Connect timeout · Servers · Connections", and the tap opened the Servers tab with Connections at its top |
+| Check for updates (item 1) | S26: Settings > About > Updates > Check for updates asked GitHub (read only) and answered "HomeOps 1.8.0 is the newest version." (the newest release on GitHub was 1.7.0); the switch "Look for a new version once a day" on. A real update can only be tried with the next release |
+| Notifications with sound (item 4) | S24: the channels `messages_sound` and `reminders_sound` with the sound `content://settings/system/notification_sound`; "Notifications on this phone come with a sound."; Send a test notification posted it on `messages_sound` |
+| Music downloads (item 6) | S24 against the stand-in Navidrome: Album One downloaded with one tap ("Downloaded on this device"); the Downloaded tab "3 songs · 281 KB"; its songs marked Downloaded and played |
+| Sleep timer (item 5) | S24: the sheet with End of this song; 15 minutes: "Sleep timer: 15 min left, then the music stops after the song."; turned off again |
+| Crash check | no HomeOps crash, no FATAL exception and no Flutter error in the logs (only Impeller's OpenGL ES validation messages of this emulator, as before) |
+
+Faults of the scripts on the way: S24's Settings steps looked for the
+search box by a text the screen reader tree does not carry (a hint) and
+later ended on another page; S25 tapped the tab bar while the keyboard
+covered it; S26's first finger steps failed with "Permission denied"
+(before `adb root`), and its Back key, pressed when no menu was open, left
+the terminal. S26 and S28 replaced those steps.
 
 ### 1.7.0 on the Android 11 emulator
 
@@ -703,6 +799,19 @@ development PC with real OpenSSH 9.6, systemd and Docker 29
 - The glass fix was checked on the Android 11 emulator, which draws with
   OpenGL ES (the 1.3.0 fault reproduced there, see "1.3.1 on the Android 11
   emulator"); not on a real phone yet.
+- 1.8.0: an update from inside the app can only really happen from 1.8.0
+  to the next release: the Android installer step, the Windows Setup
+  closing and reopening HomeOps and the website update from the app were
+  tested with stand-ins (unit tests, the lab test with the real core), not
+  end to end; a full update on the emulator is not possible either (the
+  release APK is ARM only, the emulator x86_64 without ARM translation).
+  The terminal's touches ran on the emulator with injected touch-screen
+  events, not with a finger on a real phone; the iPhone's notifications,
+  background checks and the space-bar trackpad were not tried on an
+  iPhone. Home Assistant devices going offline ran against the stand-in
+  Home Assistant, the downloads and the sleep timer against the stand-in
+  Navidrome. Which of the owner's phones was silent before is not known,
+  so its own notification settings were not seen.
 
 ## Performance note
 

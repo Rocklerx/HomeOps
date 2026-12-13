@@ -238,3 +238,18 @@ The release key:
 
 To change the key, one release carries both public keys and is signed with
 the old one; the next release can then be signed with the new one.
+
+Build paths: the compilers keep some file paths inside the binaries (the
+Dart plugin registrant's file name in the Dart code; source file names in
+two Windows plugins, in the WIL headers of the build folder and in the
+C++/WinRT headers). Built from a folder under the user profile, those
+paths name the Windows user. The release's Windows and Android packages
+are therefore built from a copy of the project outside the user folder
+(`C:\hb`, access for this account only; the toolchain's
+`prepare_hb_180.ps1`, `hb_android.bat`, `hb_windows.bat`, then
+`remove_hb.ps1`), with `CL=/DWINRT_NO_SOURCE_LOCATION` so C++/WinRT keeps
+no header paths (they only served its error details). A drive letter for
+the user folder (`subst`) does not help: Gradle and Flutter resolve it back
+to the real path; and Windows does not start programs from the USB drive.
+Before publishing, the contents of every release file are scanned for the
+user name and the other private values.
